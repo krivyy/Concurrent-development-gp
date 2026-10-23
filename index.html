@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Flu Spread Simulation</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 25px auto;
+            padding: 0 15px;
+            background: #f4f6f8;
+            color: #222;
+        }
+
+        h1 {
+            margin-bottom: 8px;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            max-width: 800px;
+            background: white;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+        }
+
+        .stats {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin: 15px 0;
+        }
+
+        .stats span {
+            font-weight: bold;
+        }
+
+        .green { color: #16a34a; }
+        .red { color: #dc2626; }
+        .blue { color: #2563eb; }
+
+        button, input {
+            margin: 5px 5px 5px 0;
+        }
+
+        button {
+            padding: 8px 14px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Flu Spread Simulation</h1>
+    <p>Watch how influenza spreads through a moving population.</p>
+
+    <canvas id="simulation" width="800" height="520"></canvas>  
+
+    <div class="stats">
+        <span>Step: <span id="step">0</span></span>
+        <span class="green">Susceptible: <span id="susceptible">0</span></span>
+        <span class="red">Infected: <span id="infected">0</span></span>
+        <span class="blue">Recovered: <span id="recovered">0</span></span>
+    </div>
+
+    <button id="play">Pause</button>
+    <button id="restart">Restart</button>
+    <label>
+        Speed:
+        <input id="speed" type="range" min="1" max="20" value="5">
+    </label>
+
+    <script>
+        const canvas = document.getElementById("simulation");
+        const ctx = canvas.getContext("2d");
+
+        let frames = [];
+        let currentFrame = 0;
+        let playing = true;
+        let lastTime = 0;
+
+        const colors = {
+            susceptible: "#16a34a",
+            infected: "#dc2626",
+            recovered: "#2563eb"
+        };
+
+        async function start() {
+            const response = await fetch("/frames");
+            frames = await response.json();
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        function draw() {
+            const frame = frames[currentFrame];
+            if (!frame) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const scaleX = canvas.width / 100;
+            const scaleY = canvas.height / 65;
+
+            for (const agent of frame.agents) {
+                ctx.beginPath();
+                ctx.arc(
+                    agent.x * scaleX,
+                    agent.y * scaleY,
+                    5,
+                    0,
+                    Math.PI * 2
+                );
+                ctx.fillStyle = colors[agent.state];
+                ctx.fill();
+            }
+
+            document.getElementById("step").textContent = frame.step;
+            document.getElementById("susceptible").textContent =
+                frame.susceptible;
+            document.getElementById("infected").textContent =
+                frame.infected;
+            document.getElementById("recovered").textContent =
+                frame.recovered;
+        }
+
+        function animate(timestamp) {
+            if (playing && timestamp - lastTime > 1000 /
+                Number(document.getElementById("speed").value)) {
+                if (frames.length > 0) {
+                    currentFrame = (currentFrame + 1) % frames.length;
+                    draw();
+                }
+                lastTime = timestamp;
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        document.getElementById("play").addEventListener("click", () => {
+            playing = !playing;
+            document.getElementById("play").textContent =
+                playing ? "Pause" : "Play";
+        });
+
+        document.getElementById("restart").addEventListener("click", () => {
+            currentFrame = 0;
+            draw();
+        });
+
+        start().catch(error => {
+            document.body.insertAdjacentHTML(
+                "beforeend",
+                "<p>Could not load simulation data. Check the Go server.</p>"
+            );
+            console.error(error);
+        });
+    </script>
+</body>
+</html>
