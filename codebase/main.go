@@ -10,6 +10,12 @@ import (
 
 const GridSize = 5 //5x5
 
+const(
+	Healthy = 0
+	Sick = 1
+	Recovered = 2
+)
+
 // dot knows if it is at either x or y
 type Dot struct {
 	X int
@@ -21,13 +27,15 @@ func main() {
 
 	var dots []Dot //list of people represented as dots
 
-	for i := 0; i < 3; i++ { //3 people generated and plotted on the grid
+	for i := 0; i < 5; i++ { //5 people generated and plotted on the grid
 		newDot := Dot{
 			X: rand.Intn(GridSize),
 			Y: rand.Intn(GridSize),
 		}
 		dots = append(dots, newDot)
+		State: Healthy,
 	}
+	dots[0].State = Sick
 
 	for tick := 0; tick < 5; tick++ { //5 ticks
 		fmt.Printf("\n--- Tick %d ---\n", tick)
