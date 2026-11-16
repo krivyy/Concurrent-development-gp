@@ -1,13 +1,20 @@
-# Concurrent Development - Flu Simulation on a Grid (SIR Model)
+# Concurrent Development - Flu Simulation Across Australia
 
 **Author:** Shadrach Oboh (`SO` Branch)  
 **License:** GNU General Public License v3  
 
 ## Description
-This is an agent-based simulation modeling the spread of the flu on a 2D discrete grid using the SIR model:
-* **Normal (Green):** Healthy, susceptible individuals.
-* **Infected (Red):** Contagious individuals who can pass the flu to nearby people on the grid.
-* **Recovered (Blue):** Individuals who have recovered and gained immunity.
+This agent-based flu simulation places a population on a grid constrained to a simplified outline of Australia. People move locally and can transmit flu to nearby people.
+
+The model includes:
+* **Susceptible (Green):** Not infected and not vaccinated.
+* **Vaccinated (Teal):** Vaccination lowers the chance of catching flu.
+* **Symptomatic (Red):** Contagious people with symptoms.
+* **Asymptomatic (Amber):** Contagious people without symptoms; they transmit at a lower rate.
+* **Recovered (Blue):** People who have recovered and are immune.
+* **Quarantine (Dashed ring):** Some infected people are quarantined and remain in place until recovery.
+
+Vaccination starts at 25% of the population. About 30% of infections are asymptomatic. Quarantine is more likely for symptomatic cases than asymptomatic cases. The live counters show vaccination and quarantine totals alongside health states.
 
 ## How to Run
 ```bash

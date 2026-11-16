@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Flu Spread Simulation on a Grid (SO)</title>
+  <title>Australia Flu Simulation</title>
   <style>
     body {
       font-family: Arial, sans-serif;
-      max-width: 900px;
+      max-width: 1000px;
       margin: 20px auto;
       padding: 0 16px;
       background: #f8fafc;
@@ -37,9 +37,9 @@
       display: block;
       width: 100%;
       max-width: 800px;
-      background: #ffffff;
+      background: #dff3f2;
       border: 2px solid #cbd5e1;
-      border-radius: 6px;
+      border-radius: 12px;
     }
     .controls {
       margin-top: 14px;
@@ -69,8 +69,9 @@
     .legend {
       margin-top: 10px;
       display: flex;
-      gap: 16px;
+      gap: 12px 18px;
       font-size: 0.9rem;
+      flex-wrap: wrap;
     }
     .legend span {
       display: inline-flex;
@@ -84,28 +85,38 @@
       display: inline-block;
     }
     .dot-normal { background: #16a34a; }
+    .dot-vaccinated { background: #0e7490; }
     .dot-infected { background: #dc2626; }
+    .dot-asymptomatic { background: #f59e0b; }
     .dot-recovered { background: #2563eb; }
+    .note { color: #64748b; font-size: .9rem; }
   </style>
 </head>
 <body>
-  <h1>Flu Spread Simulation on a Grid</h1>
-  <p class="subtitle">Agent-based SIR model (Normal, Infected, Recovered) — Branch: SO</p>
+  <h1>Flu Spread Across Australia</h1>
+  <p class="subtitle">An agent-based outbreak simulation on an Australia-shaped map</p>
 
   <div class="stats">
     <span>Step: <span id="step">0</span></span>
-    <span class="green">Normal: <span id="normal">0</span></span>
-    <span class="red">Infected: <span id="infected">0</span></span>
+    <span class="green">Susceptible: <span id="normal">0</span></span>
+    <span style="color:#0e7490">Vaccinated: <span id="vaccinated">0</span></span>
+    <span class="red">Symptomatic: <span id="infected">0</span></span>
+    <span style="color:#b45309">Asymptomatic: <span id="asymptomatic">0</span></span>
     <span class="blue">Recovered: <span id="recovered">0</span></span>
+    <span style="color:#475569">Quarantined: <span id="quarantined">0</span></span>
   </div>
 
   <canvas id="simulation" width="800" height="600"></canvas>
 
   <div class="legend">
-    <span><span class="dot dot-normal"></span> Normal (Healthy)</span>
-    <span><span class="dot dot-infected"></span> Infected (Sick)</span>
-    <span><span class="dot dot-recovered"></span> Recovered (Immune)</span>
+    <span><span class="dot dot-normal"></span> Susceptible</span>
+    <span><span class="dot dot-vaccinated"></span> Vaccinated (lower risk)</span>
+    <span><span class="dot dot-infected"></span> Symptomatic</span>
+    <span><span class="dot dot-asymptomatic"></span> Asymptomatic</span>
+    <span><span class="dot dot-recovered"></span> Recovered</span>
+    <span>Dashed ring = quarantined</span>
   </div>
+  <p class="note">Vaccination reduces infection risk. Asymptomatic people can still spread flu. Quarantined people stay in place until recovery.</p>
 
   <div class="controls">
     <button id="playBtn">Pause</button>
@@ -129,8 +140,33 @@
     const colors = {
       normal: "#16a34a",
       infected: "#dc2626",
+      asymptomatic: "#f59e0b",
       recovered: "#2563eb"
     };
+
+    const australia = [
+      [0.36,0.08],[0.43,0.09],[0.49,0.13],[0.56,0.14],[0.62,0.19],[0.64,0.28],
+      [0.70,0.31],[0.76,0.31],[0.82,0.37],[0.89,0.41],[0.91,0.49],[0.88,0.56],
+      [0.84,0.62],[0.80,0.69],[0.78,0.77],[0.72,0.81],[0.67,0.84],[0.63,0.90],
+      [0.57,0.91],[0.53,0.86],[0.48,0.85],[0.43,0.81],[0.36,0.82],[0.31,0.78],
+      [0.26,0.76],[0.22,0.70],[0.17,0.67],[0.14,0.61],[0.16,0.55],[0.13,0.49],
+      [0.15,0.43],[0.20,0.39],[0.22,0.32],[0.27,0.28],[0.29,0.21],[0.34,0.17]
+    ];
+    const tasmania = [[0.70,0.92],[0.74,0.91],[0.77,0.94],[0.75,0.98],[0.71,0.97]];
+
+    function australiaPath() {
+      ctx.beginPath();
+      australia.forEach(([x, y], i) => {
+        if (i === 0) ctx.moveTo(x * canvas.width, y * canvas.height);
+        else ctx.lineTo(x * canvas.width, y * canvas.height);
+      });
+      ctx.closePath();
+      tasmania.forEach(([x, y], i) => {
+        if (i === 0) ctx.moveTo(x * canvas.width, y * canvas.height);
+        else ctx.lineTo(x * canvas.width, y * canvas.height);
+      });
+      ctx.closePath();
+    }
 
     async function loadData() {
       const response = await fetch("/frames");
@@ -144,14 +180,23 @@
       if (!frame) return;
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      // Ocean backdrop and Australia silhouette.
+      ctx.fillStyle = "#dff3f2";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      australiaPath();
+      ctx.fillStyle = "#e8f2d4";
+      ctx.fill();
+      ctx.save();
+      australiaPath();
+      ctx.clip();
 
       const gridW = frame.gridWidth || 40;
       const gridH = frame.gridHeight || 30;
       const cellW = canvas.width / gridW;
       const cellH = canvas.height / gridH;
 
-      // Draw faint grid lines
-      ctx.strokeStyle = "#f1f5f9";
+      // Subtle grid lines stay clipped to land.
+      ctx.strokeStyle = "#d2dfc5";
       ctx.lineWidth = 1;
       for (let x = 0; x <= gridW; x++) {
         ctx.beginPath();
@@ -165,6 +210,7 @@
         ctx.lineTo(canvas.width, y * cellH);
         ctx.stroke();
       }
+      ctx.restore();
 
       // Draw agents on their grid cell
       const radius = Math.min(cellW, cellH) * 0.4;
@@ -174,8 +220,18 @@
 
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fillStyle = colors[agent.state] || "#222";
+        ctx.fillStyle = agent.state === "normal" && agent.vaccinated
+          ? "#0e7490" : colors[agent.state] || "#222";
         ctx.fill();
+        if (agent.quarantined) {
+          ctx.beginPath();
+          ctx.setLineDash([2, 2]);
+          ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
 
       // Update HUD stats
@@ -183,6 +239,9 @@
       document.getElementById("normal").textContent = frame.normal;
       document.getElementById("infected").textContent = frame.infected;
       document.getElementById("recovered").textContent = frame.recovered;
+      document.getElementById("asymptomatic").textContent = frame.asymptomatic;
+      document.getElementById("vaccinated").textContent = frame.vaccinated;
+      document.getElementById("quarantined").textContent = frame.quarantined;
     }
 
     function animate(timestamp) {
