@@ -97,7 +97,8 @@ func main() {
 	}
 
 	// Vaccinate a randomly selected share of the population.
-	for _, i := range rng.Perm(PopulationSize)[:int(float64(PopulationSize)*VaccinationRate)] {
+	vaccinationCount := int(float64(PopulationSize)*VaccinationRate + 0.5)
+	for _, i := range rng.Perm(PopulationSize)[:vaccinationCount] {
 		agents[i].Vaccinated = true
 	}
 
