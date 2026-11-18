@@ -1,5 +1,5 @@
-// Name: Shadrach Oboh
-// Branch: SO
+// Name: Isabel Rafter
+// Branch: isabel-simplify-sir
 // Concurrent Development - Flu Simulation on a Grid (SIR Model)
 // License: GNU General Public License v3
 
@@ -15,24 +15,21 @@ import (
 
 // Simulation settings
 const (
-	GridWidth            = 48
-	GridHeight           = 36
-	PopulationSize       = 150
-	InitialInfected      = 5
-	MaxSteps             = 250
-	InfectionChance      = 0.30 // 30% chance to transmit flu on contact
-	RecoverySteps        = 30   // Number of steps until recovered
-	VaccinationRate      = 0.25 // Share of the population vaccinated at the start
-	AsymptomaticRate     = 0.30
-	VaccineRiskReduction = 0.80
+	GridWidth       = 48
+	GridHeight      = 36
+	PopulationSize  = 150
+	InitialInfected = 5
+	MaxSteps        = 250
+	InfectionChance = 0.30 // 30% chance to transmit flu on contact
+	RecoverySteps   = 30   // Number of steps until recovered
 )
 
 // Health states
+// SIR health states
 const (
-	Normal       = "normal"
-	Infected     = "infected"
-	Asymptomatic = "asymptomatic"
-	Recovered    = "recovered"
+	Susceptible = "susceptible"
+	Infected    = "infected"
+	Recovered   = "recovered"
 )
 
 // AustraliaOutline is a normalized, simplified outline of mainland Australia.
@@ -53,27 +50,23 @@ var TasmaniaOutline = []Point{{0.70, 0.92}, {0.74, 0.91}, {0.77, 0.94}, {0.75, 0
 type Point struct{ X, Y float64 }
 
 // Agent represents one person located on the grid
+// Agent represents one person in the SIR simulation.
 type Agent struct {
 	X               int    `json:"x"`
 	Y               int    `json:"y"`
 	State           string `json:"state"`
-	Vaccinated      bool   `json:"vaccinated"`
-	Quarantined     bool   `json:"quarantined"`
 	InfectedCounter int    `json:"-"`
 }
 
-// Frame stores a snapshot of the grid at each step
+// Frame stores a snapshot of the population at one simulation step.
 type Frame struct {
-	Step         int     `json:"step"`
-	Agents       []Agent `json:"agents"`
-	Normal       int     `json:"normal"`
-	Infected     int     `json:"infected"`
-	Recovered    int     `json:"recovered"`
-	Asymptomatic int     `json:"asymptomatic"`
-	Vaccinated   int     `json:"vaccinated"`
-	Quarantined  int     `json:"quarantined"`
-	GridWidth    int     `json:"gridWidth"`
-	GridHeight   int     `json:"gridHeight"`
+	Step        int     `json:"step"`
+	Agents      []Agent `json:"agents"`
+	Susceptible int     `json:"susceptible"`
+	Infected    int     `json:"infected"`
+	Recovered   int     `json:"recovered"`
+	GridWidth   int     `json:"gridWidth"`
+	GridHeight  int     `json:"gridHeight"`
 }
 
 func main() {
@@ -92,21 +85,16 @@ func main() {
 	for i := range agents {
 		cell := landCells[rng.Intn(len(landCells))]
 		agents[i] = Agent{
-			X: int(cell.X), Y: int(cell.Y), State: Normal,
+			X:     int(cell.X),
+			Y:     int(cell.Y),
+			State: Susceptible,
 		}
-	}
-
-	// Vaccinate a randomly selected share of the population.
-	vaccinationCount := int(float64(PopulationSize)*VaccinationRate + 0.5)
-	for _, i := range rng.Perm(PopulationSize)[:vaccinationCount] {
-		agents[i].Vaccinated = true
 	}
 
 	// Infect the initial people.
 	for i := 0; i < InitialInfected && i < PopulationSize; i++ {
-		agents[i].State = infectedState(rng)
+		agents[i].State = Infected
 		agents[i].InfectedCounter = RecoverySteps
-		agents[i].Quarantined = rng.Float64() < 0.70
 	}
 
 	// 3. Pre-compute simulation frames
@@ -116,6 +104,18 @@ func main() {
 	for step := 1; step <= MaxSteps; step++ {
 		updateAgents(agents, rng)
 		frames = append(frames, makeFrame(agents, step))
+	}
+
+	// Diagnostic check: print the first six simulation frames
+	for step := 0; step <= 5; step++ {
+		frame := frames[step]
+
+		fmt.Printf("Step %d: S=%d, I=%d, R=%d, Total=%d\n",
+			frame.Step,
+			frame.Susceptible,
+			frame.Infected,
+			frame.Recovered,
+			frame.Susceptible+frame.Infected+frame.Recovered)
 	}
 
 	// 4. Web server to show the graphic visualization
@@ -149,17 +149,7 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 
 	// Step A: Move people on the grid
 	for i := range agents {
-		// Quarantined people remain at home. Other people move only to land cells.
-		if agents[i].Quarantined {
-			if oldStates[i] == Infected || oldStates[i] == Asymptomatic {
-				agents[i].InfectedCounter--
-				if agents[i].InfectedCounter <= 0 {
-					agents[i].State = Recovered
-					agents[i].Quarantined = false
-				}
-			}
-			continue
-		}
+
 		dx := rng.Intn(3) - 1
 		dy := rng.Intn(3) - 1
 
@@ -170,12 +160,12 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 			agents[i].X, agents[i].Y = nx, ny
 		}
 
-		// Progress recovery for sick people
-		if oldStates[i] == Infected || oldStates[i] == Asymptomatic {
+		// Progress recovery for infected agents
+		if oldStates[i] == Infected {
 			agents[i].InfectedCounter--
+
 			if agents[i].InfectedCounter <= 0 {
 				agents[i].State = Recovered
-				agents[i].Quarantined = false
 			}
 		}
 	}
@@ -184,14 +174,14 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 	newInfections := make([]bool, len(agents))
 
 	for i := range agents {
-		// Only normal (healthy) people can catch the flu
-		if oldStates[i] != Normal {
+		// Only susceptible agents can become infected
+		if oldStates[i] != Susceptible {
 			continue
 		}
 
-		// Check proximity to any infected person
+		// Check proximity to infected agents
 		for j := range agents {
-			if oldStates[j] != Infected && oldStates[j] != Asymptomatic {
+			if oldStates[j] != Infected {
 				continue
 			}
 
@@ -201,15 +191,10 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 
 			if distX <= 1 && distY <= 1 {
 				chance := InfectionChance
-				if agents[i].Vaccinated {
-					chance *= 1 - VaccineRiskReduction
-				}
-				if oldStates[j] == Asymptomatic {
-					chance *= 0.65
-				}
+
 				if rng.Float64() < chance {
 					newInfections[i] = true
-					break // Person caught it, move to next person
+					break
 				}
 			}
 		}
@@ -217,23 +202,11 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 
 	// Step C: Apply new infections
 	for i, infected := range newInfections {
-		if infected && agents[i].State == Normal {
-			agents[i].State = infectedState(rng)
+		if infected && agents[i].State == Susceptible {
+			agents[i].State = Infected
 			agents[i].InfectedCounter = RecoverySteps
-			quarantineChance := 0.70
-			if agents[i].State == Asymptomatic {
-				quarantineChance = 0.15
-			}
-			agents[i].Quarantined = rng.Float64() < quarantineChance
 		}
 	}
-}
-
-func infectedState(rng *rand.Rand) string {
-	if rng.Float64() < AsymptomaticRate {
-		return Asymptomatic
-	}
-	return Infected
 }
 
 // onAustralia uses an even/odd point-in-polygon test in grid coordinates.
@@ -273,21 +246,14 @@ func makeFrame(agents []Agent, step int) Frame {
 
 	for _, a := range agents {
 		switch a.State {
-		case Normal:
-			frame.Normal++
+		case Susceptible:
+			frame.Susceptible++
 		case Infected:
 			frame.Infected++
-		case Asymptomatic:
-			frame.Asymptomatic++
 		case Recovered:
 			frame.Recovered++
 		}
-		if a.Vaccinated {
-			frame.Vaccinated++
-		}
-		if a.Quarantined {
-			frame.Quarantined++
-		}
+
 	}
 
 	return frame

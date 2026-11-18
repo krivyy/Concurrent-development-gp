@@ -84,12 +84,9 @@
       border-radius: 50%;
       display: inline-block;
     }
-    .dot-normal { background: #16a34a; }
-    .dot-vaccinated { background: #0e7490; }
+    .dot-susceptible { background: #16a34a; }
     .dot-infected { background: #dc2626; }
-    .dot-asymptomatic { background: #f59e0b; }
     .dot-recovered { background: #2563eb; }
-    .note { color: #64748b; font-size: .9rem; }
   </style>
 </head>
 <body>
@@ -98,25 +95,23 @@
 
   <div class="stats">
     <span>Step: <span id="step">0</span></span>
-    <span class="green">Susceptible: <span id="normal">0</span></span>
-    <span style="color:#0e7490">Vaccinated: <span id="vaccinated">0</span></span>
-    <span class="red">Symptomatic: <span id="infected">0</span></span>
-    <span style="color:#b45309">Asymptomatic: <span id="asymptomatic">0</span></span>
+    <span class="green">Susceptible: <span id="susceptible">0</span></span>
+    <span class="red">Infected: <span id="infected">0</span></span>
     <span class="blue">Recovered: <span id="recovered">0</span></span>
-    <span style="color:#475569">Quarantined: <span id="quarantined">0</span></span>
   </div>
 
   <canvas id="simulation" width="800" height="600"></canvas>
 
   <div class="legend">
-    <span><span class="dot dot-normal"></span> Susceptible</span>
-    <span><span class="dot dot-vaccinated"></span> Vaccinated (lower risk)</span>
-    <span><span class="dot dot-infected"></span> Symptomatic</span>
-    <span><span class="dot dot-asymptomatic"></span> Asymptomatic</span>
+    <span><span class="dot dot-susceptible"></span> Susceptible</span>
+    <span><span class="dot dot-infected"></span> Infected</span>
     <span><span class="dot dot-recovered"></span> Recovered</span>
-    <span>Dashed ring = quarantined</span>
   </div>
-  <p class="note">Vaccination reduces infection risk. Asymptomatic people can still spread flu. Quarantined people stay in place until recovery.</p>
+  <p class="note">
+    Agents move randomly across the grid.
+    Susceptible agents may become infected when they encounter infected agents.
+    Infected agents recover after 30 simulation steps.
+  </p>
 
   <div class="controls">
     <button id="playBtn">Pause</button>
@@ -138,9 +133,8 @@
     let lastTime = 0;
 
     const colors = {
-      normal: "#16a34a",
+      susceptible: "#16a34a",
       infected: "#dc2626",
-      asymptomatic: "#f59e0b",
       recovered: "#2563eb"
     };
 
@@ -220,28 +214,16 @@
 
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fillStyle = agent.state === "normal" && agent.vaccinated
-          ? "#0e7490" : colors[agent.state] || "#222";
+        ctx.fillStyle = colors[agent.state] || "#222";
         ctx.fill();
-        if (agent.quarantined) {
-          ctx.beginPath();
-          ctx.setLineDash([2, 2]);
-          ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
-          ctx.strokeStyle = "#334155";
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.setLineDash([]);
         }
-      }
+
 
       // Update HUD stats
       document.getElementById("step").textContent = frame.step;
-      document.getElementById("normal").textContent = frame.normal;
+      document.getElementById("susceptible").textContent = frame.susceptible;
       document.getElementById("infected").textContent = frame.infected;
       document.getElementById("recovered").textContent = frame.recovered;
-      document.getElementById("asymptomatic").textContent = frame.asymptomatic;
-      document.getElementById("vaccinated").textContent = frame.vaccinated;
-      document.getElementById("quarantined").textContent = frame.quarantined;
     }
 
     function animate(timestamp) {
