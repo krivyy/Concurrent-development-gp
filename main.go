@@ -89,12 +89,8 @@ func main() {
 	}
 
 	// Place the population on land cells only.
-	for i := range agents {
-		cell := landCells[rng.Intn(len(landCells))]
-		agents[i] = Agent{
-			X: int(cell.X), Y: int(cell.Y), State: Normal,
-		}
-	}
+	// Place the population on land cells only.
+	placeAgents(agents, landCells, rng)
 
 	// Vaccinate a randomly selected share of the population.
 	vaccinationCount := int(float64(PopulationSize)*VaccinationRate + 0.5)
@@ -136,6 +132,24 @@ func main() {
 
 	if err := http.ListenAndServe("localhost:8080", nil); err != nil {
 		fmt.Println("Server error:", err)
+	}
+}
+
+func placeAgents(agents []Agent, landCells []Point, rng *rand.Rand) {
+	if len(agents) > len(landCells) {
+		panic("Not enough land cells for all agents")
+	}
+
+	positions := rng.Perm(len(landCells))
+
+	for i := range agents {
+		cell := landCells[positions[i]]
+
+		agents[i] = Agent{
+			X:     int(cell.X),
+			Y:     int(cell.Y),
+			State: Normal,
+		}
 	}
 }
 
