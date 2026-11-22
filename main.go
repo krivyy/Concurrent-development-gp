@@ -153,6 +153,41 @@ func placeAgents(agents []Agent, landCells []Point, rng *rand.Rand) {
 	}
 }
 
+func isOccupied(agents []Agent, movingIndex, x, y int) bool {
+	for i, agent := range agents {
+		if i == movingIndex {
+			continue
+		}
+
+		if agent.X == x && agent.Y == y {
+			return true
+		}
+	}
+	return false
+}
+
+func tryMoveAgent(agents []Agent, movingIndex, dx, dy int) {
+	agent := &agents[movingIndex]
+
+	nx := agent.X + dx
+	ny := agent.Y + dy
+
+	if nx >= 0 && nx < GridWidth &&
+		ny >= 0 && ny < GridHeight &&
+		onAustralia(float64(nx)+0.5, float64(ny)+0.5) &&
+		!isOccupied(agents, movingIndex, nx, ny) {
+
+		agent.X, agent.Y = nx, ny
+	}
+}
+
+func moveAgent(agents []Agent, movingIndex int, rng *rand.Rand) {
+	dx := rng.Intn(3) - 1
+	dy := rng.Intn(3) - 1
+
+	tryMoveAgent(agents, movingIndex, dx, dy)
+}
+
 // updateAgents handles movement, contagion, and recovery for one step
 func updateAgents(agents []Agent, rng *rand.Rand) {
 	// Remember who was infected at the start of this step
@@ -174,16 +209,7 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 			}
 			continue
 		}
-		dx := rng.Intn(3) - 1
-		dy := rng.Intn(3) - 1
-
-		nx := agents[i].X + dx
-		ny := agents[i].Y + dy
-
-		if nx >= 0 && nx < GridWidth && ny >= 0 && ny < GridHeight && onAustralia(float64(nx)+0.5, float64(ny)+0.5) {
-			agents[i].X, agents[i].Y = nx, ny
-		}
-
+		moveAgent(agents, i, rng)
 		// Progress recovery for sick people
 		if oldStates[i] == Infected || oldStates[i] == Asymptomatic {
 			agents[i].InfectedCounter--
