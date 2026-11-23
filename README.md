@@ -21,3 +21,64 @@ Vaccination starts at 25% of the population. About 30% of infections are asympto
 go run main.go
 ```
 Open [http://localhost:8080](http://localhost:8080) in your web browser to view the graphic simulation.
+
+
+## Testing and Verification
+
+**Contributor:** Isabel Rafter (`isabel-agent-testing` branch)
+
+### Overview
+
+Testing was carried out to improve the reliability of agent placement and movement in the flu simulation.
+
+### Initial Agent Placement
+
+The original implementation could assign multiple agents to the same grid cell.
+
+Changes made:
+- Extracted the placement logic into `placeAgents()`.
+- Used `rng.Perm()` to assign unique starting positions.
+- Added a check for insufficient available land cells.
+
+### Movement Collision Prevention
+
+The original movement logic did not check whether another agent occupied the proposed destination.
+
+Changes made:
+- Created `isOccupied()` to detect occupied cells.
+- Extracted movement into `moveAgent()` and `tryMoveAgent()`.
+- Prevented agents from moving into occupied cells.
+- Allowed agents to move normally into empty land cells.
+
+### Automated Testing
+
+Five tests were implemented:
+
+- `TestUniqueAgentPositions`
+- `TestMoveAgentAvoidsOccupiedCells`
+- `TestIsOccupied`
+- `TestAgentStaysWhenCellOccupied`
+- `TestAgentMovesToEmptyCell`
+
+Run all tests using:
+
+```bash
+go test ./... -v
+```
+
+**Result:** All five tests passed.
+
+### Software Engineering Concepts
+
+The work involved:
+- Unit testing
+- Test-Driven Development (TDD)
+- Deterministic testing
+- Refactoring
+- Separation of concerns
+
+### Further Work
+
+Further testing is needed to verify that agents maintain unique positions throughout complete simulation runs and that the concurrent implementation safely handles simultaneous movement attempts.
+
+
