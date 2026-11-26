@@ -15,9 +15,9 @@ import (
 
 // Simulation settings
 const (
-	GridWidth            = 48
-	GridHeight           = 36
-	PopulationSize       = 150
+	GridWidth            = 192
+	GridHeight           = 144
+	PopulationSize       = 1000
 	InitialInfected      = 5
 	MaxSteps             = 250
 	InfectionChance      = 0.30 // 30% chance to transmit flu on contact
@@ -93,7 +93,7 @@ func main() {
 	placeAgents(agents, landCells, rng)
 
 	// Vaccinate a randomly selected share of the population.
-	vaccinationCount := int(float64(PopulationSize)*VaccinationRate + 0.5)
+	vaccinationCount := (PopulationSize*25 + 50) / 100
 	for _, i := range rng.Perm(PopulationSize)[:vaccinationCount] {
 		agents[i].Vaccinated = true
 	}
