@@ -15,14 +15,14 @@ import (
 
 // Simulation settings
 const (
-	GridWidth            = 48
-	GridHeight           = 36
-	PopulationSize       = 150
+	GridWidth            = 192
+	GridHeight           = 144
+	PopulationSize       = 1000
 	InitialInfected      = 5
 	MaxSteps             = 250
-	InfectionChance      = 0.30 // 30% chance to transmit flu on contact
-	RecoverySteps        = 30   // Number of steps until recovered
-	VaccinationRate      = 0.25 // Share of the population vaccinated at the start
+	InfectionChance      = 0.30
+	RecoverySteps        = 30
+	VaccinationRate      = 0.25
 	AsymptomaticRate     = 0.30
 	VaccineRiskReduction = 0.80
 )
@@ -35,8 +35,7 @@ const (
 	Recovered    = "recovered"
 )
 
-// AustraliaOutline is a normalized, simplified outline of mainland Australia.
-// Coordinates are shared by the simulation's land mask and the canvas renderer.
+// Simplified Australia outline
 var AustraliaOutline = []Point{
 	{0.36, 0.08}, {0.43, 0.09}, {0.49, 0.13}, {0.56, 0.14}, {0.62, 0.19},
 	{0.64, 0.28}, {0.70, 0.31}, {0.76, 0.31}, {0.82, 0.37}, {0.89, 0.41},
@@ -48,11 +47,16 @@ var AustraliaOutline = []Point{
 	{0.34, 0.17},
 }
 
-var TasmaniaOutline = []Point{{0.70, 0.92}, {0.74, 0.91}, {0.77, 0.94}, {0.75, 0.98}, {0.71, 0.97}}
+var TasmaniaOutline = []Point{
+	{0.70, 0.92}, {0.74, 0.91}, {0.77, 0.94},
+	{0.75, 0.98}, {0.71, 0.97},
+}
 
-type Point struct{ X, Y float64 }
+type Point struct {
+	X, Y float64
+}
 
-// Agent represents one person located on the grid
+// Agent represents a person on the grid
 type Agent struct {
 	X               int    `json:"x"`
 	Y               int    `json:"y"`
@@ -62,7 +66,7 @@ type Agent struct {
 	InfectedCounter int    `json:"-"`
 }
 
-// Frame stores a snapshot of the grid at each step
+// Frame represents a simulation snapshot
 type Frame struct {
 	Step         int     `json:"step"`
 	Agents       []Agent `json:"agents"`
@@ -76,58 +80,136 @@ type Frame struct {
 	GridHeight   int     `json:"gridHeight"`
 }
 
-func main() {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+// Contains frames and calculation time for a simulation.
+type SimulationResult struct {
+	Frames            []Frame `json:"frames"`
+	CalculationMillis float64 `json:"calculationMillis"`
+	Mode              string  `json:"mode"`
+}
+
+// Runs either the sequential or parallel simulation.
+// Both modes use the same seed to create identical
+// starting populations.
+func runSimulation(mode string, seed int64) SimulationResult {
+
+	rng := rand.New(rand.NewSource(seed))
 	agents := make([]Agent, PopulationSize)
 	landCells := make([]Point, 0)
+
+	// Find valid land positions.
 	for y := 0; y < GridHeight; y++ {
 		for x := 0; x < GridWidth; x++ {
 			if onAustralia(float64(x)+0.5, float64(y)+0.5) {
-				landCells = append(landCells, Point{float64(x), float64(y)})
+				landCells = append(
+					landCells,
+					Point{float64(x), float64(y)},
+				)
 			}
 		}
 	}
 
-	// Place the population on land cells only.
-	// Place the population on land cells only.
+	// Place agents without overlapping.
 	placeAgents(agents, landCells, rng)
 
-	// Vaccinate a randomly selected share of the population.
-	vaccinationCount := int(float64(PopulationSize)*VaccinationRate + 0.5)
+	// Vaccinate approximately 25%.
+	vaccinationCount := (PopulationSize*25 + 50) / 100
+
 	for _, i := range rng.Perm(PopulationSize)[:vaccinationCount] {
 		agents[i].Vaccinated = true
 	}
 
-	// Infect the initial people.
+	// Infect the initial agents.
 	for i := 0; i < InitialInfected && i < PopulationSize; i++ {
 		agents[i].State = infectedState(rng)
 		agents[i].InfectedCounter = RecoverySteps
 		agents[i].Quarantined = rng.Float64() < 0.70
 	}
 
-	// 3. Pre-compute simulation frames
+	// Store simulation frames.
 	frames := make([]Frame, 0, MaxSteps+1)
 	frames = append(frames, makeFrame(agents, 0))
 
+	// Start the performance timer.
+	start := time.Now()
+
 	for step := 1; step <= MaxSteps; step++ {
-		updateAgents(agents, rng)
+
+		if mode == "parallel" {
+			updateAgentsParallel(agents, rng)
+		} else {
+			updateAgents(agents, rng)
+		}
+
 		frames = append(frames, makeFrame(agents, step))
 	}
 
-	// 4. Web server to show the graphic visualization
+	duration := time.Since(start)
+
+	return SimulationResult{
+		Frames:            frames,
+		CalculationMillis: float64(duration.Nanoseconds()) / 1e6,
+		Mode:              mode,
+	}
+}
+
+func main() {
+
+	// Use the same starting seed for both modes.
+	seed := time.Now().UnixNano()
+
+	// Generate sequential results.
+	sequential := runSimulation("sequential", seed)
+
+	// Generate parallel results.
+	parallel := runSimulation("parallel", seed)
+
+	// Return the frames for the selected mode.
 	http.HandleFunc("/frames", func(w http.ResponseWriter, r *http.Request) {
+
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(frames)
+
+		if r.URL.Query().Get("mode") == "parallel" {
+			_ = json.NewEncoder(w).Encode(parallel.Frames)
+		} else {
+			_ = json.NewEncoder(w).Encode(sequential.Frames)
+		}
 	})
 
+	// Return performance information.
+	http.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+
+		w.Header().Set("Content-Type", "application/json")
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"sequentialMs": sequential.CalculationMillis,
+			"parallelMs":   parallel.CalculationMillis,
+			"population":   PopulationSize,
+			"gridWidth":    GridWidth,
+			"gridHeight":   GridHeight,
+			"steps":        MaxSteps,
+		})
+	})
+
+	// Serve the webpage.
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "index.html")
 	})
 
 	fmt.Println("==================================================")
-	fmt.Println("  Flu Grid Simulation (SO Branch - Shadrach Oboh)")
-	fmt.Println("  Running on: http://localhost:8080")
-	fmt.Println("  Press Ctrl+C to stop the server")
+	fmt.Println(" Australia Flu Simulation - Sequential and Parallel")
+	fmt.Println("==================================================")
+
+	fmt.Printf(" Grid: %d x %d | Population: %d\n",
+		GridWidth, GridHeight, PopulationSize)
+
+	fmt.Printf(" Sequential calculation: %.2f ms\n",
+		sequential.CalculationMillis)
+
+	fmt.Printf(" Parallel calculation:   %.2f ms\n",
+		parallel.CalculationMillis)
+
+	fmt.Println(" Running on: http://localhost:8080")
+	fmt.Println(" Press Ctrl+C to stop the server")
 	fmt.Println("==================================================")
 
 	if err := http.ListenAndServe("localhost:8080", nil); err != nil {
@@ -135,7 +217,9 @@ func main() {
 	}
 }
 
+// Place agents on unique land cells.
 func placeAgents(agents []Agent, landCells []Point, rng *rand.Rand) {
+
 	if len(agents) > len(landCells) {
 		panic("Not enough land cells for all agents")
 	}
@@ -153,7 +237,9 @@ func placeAgents(agents []Agent, landCells []Point, rng *rand.Rand) {
 	}
 }
 
+// Check whether a cell is occupied.
 func isOccupied(agents []Agent, movingIndex, x, y int) bool {
+
 	for i, agent := range agents {
 		if i == movingIndex {
 			continue
@@ -163,10 +249,13 @@ func isOccupied(agents []Agent, movingIndex, x, y int) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
+// Attempt to move an agent.
 func tryMoveAgent(agents []Agent, movingIndex, dx, dy int) {
+
 	agent := &agents[movingIndex]
 
 	nx := agent.X + dx
@@ -181,38 +270,52 @@ func tryMoveAgent(agents []Agent, movingIndex, dx, dy int) {
 	}
 }
 
+// Random agent movement.
 func moveAgent(agents []Agent, movingIndex int, rng *rand.Rand) {
+
 	dx := rng.Intn(3) - 1
 	dy := rng.Intn(3) - 1
 
 	tryMoveAgent(agents, movingIndex, dx, dy)
 }
 
-// updateAgents handles movement, contagion, and recovery for one step
+// Sequential simulation update.
+// This preserves the original sequential behaviour.
 func updateAgents(agents []Agent, rng *rand.Rand) {
-	// Remember who was infected at the start of this step
+
+	// Remember health states at the start.
 	oldStates := make([]string, len(agents))
+
 	for i := range agents {
 		oldStates[i] = agents[i].State
 	}
 
-	// Step A: Move people on the grid
+	// STEP A: Movement and recovery.
 	for i := range agents {
-		// Quarantined people remain at home. Other people move only to land cells.
+
 		if agents[i].Quarantined {
-			if oldStates[i] == Infected || oldStates[i] == Asymptomatic {
+
+			if oldStates[i] == Infected ||
+				oldStates[i] == Asymptomatic {
+
 				agents[i].InfectedCounter--
+
 				if agents[i].InfectedCounter <= 0 {
 					agents[i].State = Recovered
 					agents[i].Quarantined = false
 				}
 			}
+
 			continue
 		}
+
 		moveAgent(agents, i, rng)
-		// Progress recovery for sick people
-		if oldStates[i] == Infected || oldStates[i] == Asymptomatic {
+
+		if oldStates[i] == Infected ||
+			oldStates[i] == Asymptomatic {
+
 			agents[i].InfectedCounter--
+
 			if agents[i].InfectedCounter <= 0 {
 				agents[i].State = Recovered
 				agents[i].Quarantined = false
@@ -220,82 +323,101 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 		}
 	}
 
-	// Step B: Check for flu transmission between people on the grid
+	// STEP B: Sequential infection detection.
 	newInfections := make([]bool, len(agents))
 
 	for i := range agents {
-		// Only normal (healthy) people can catch the flu
+
 		if oldStates[i] != Normal {
 			continue
 		}
 
-		// Check proximity to any infected person
 		for j := range agents {
-			if oldStates[j] != Infected && oldStates[j] != Asymptomatic {
+
+			if oldStates[j] != Infected &&
+				oldStates[j] != Asymptomatic {
 				continue
 			}
 
-			// Distance on the grid (Chebyshev distance <= 1 means same or adjacent cell)
 			distX := abs(agents[i].X - agents[j].X)
 			distY := abs(agents[i].Y - agents[j].Y)
 
 			if distX <= 1 && distY <= 1 {
+
 				chance := InfectionChance
+
 				if agents[i].Vaccinated {
 					chance *= 1 - VaccineRiskReduction
 				}
+
 				if oldStates[j] == Asymptomatic {
 					chance *= 0.65
 				}
+
 				if rng.Float64() < chance {
 					newInfections[i] = true
-					break // Person caught it, move to next person
+					break
 				}
 			}
 		}
 	}
 
-	// Step C: Apply new infections
+	// STEP C: Apply infections.
 	for i, infected := range newInfections {
+
 		if infected && agents[i].State == Normal {
+
 			agents[i].State = infectedState(rng)
 			agents[i].InfectedCounter = RecoverySteps
+
 			quarantineChance := 0.70
+
 			if agents[i].State == Asymptomatic {
 				quarantineChance = 0.15
 			}
-			agents[i].Quarantined = rng.Float64() < quarantineChance
+
+			agents[i].Quarantined =
+				rng.Float64() < quarantineChance
 		}
 	}
 }
 
 func infectedState(rng *rand.Rand) string {
+
 	if rng.Float64() < AsymptomaticRate {
 		return Asymptomatic
 	}
+
 	return Infected
 }
 
-// onAustralia uses an even/odd point-in-polygon test in grid coordinates.
+// Check if a point is inside Australia.
 func onAustralia(x, y float64) bool {
-	if inPolygon(x, y, AustraliaOutline) || inPolygon(x, y, TasmaniaOutline) {
-		return true
-	}
-	return false
+	return inPolygon(x, y, AustraliaOutline) ||
+		inPolygon(x, y, TasmaniaOutline)
 }
 
+// Polygon collision calculation.
 func inPolygon(x, y float64, outline []Point) bool {
+
 	inside := false
+
 	for i, j := 0, len(outline)-1; i < len(outline); j, i = i, i+1 {
+
 		xi, yi := outline[i].X*GridWidth, outline[i].Y*GridHeight
 		xj, yj := outline[j].X*GridWidth, outline[j].Y*GridHeight
-		if (yi > y) != (yj > y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi {
+
+		if (yi > y) != (yj > y) &&
+			x < (xj-xi)*(y-yi)/(yj-yi)+xi {
+
 			inside = !inside
 		}
 	}
+
 	return inside
 }
 
+// Absolute value helper used by both simulation modes.
 func abs(v int) int {
 	if v < 0 {
 		return -v
@@ -303,7 +425,9 @@ func abs(v int) int {
 	return v
 }
 
+// Create a snapshot of all agents.
 func makeFrame(agents []Agent, step int) Frame {
+
 	frame := Frame{
 		Step:       step,
 		Agents:     append([]Agent(nil), agents...),
@@ -312,6 +436,7 @@ func makeFrame(agents []Agent, step int) Frame {
 	}
 
 	for _, a := range agents {
+
 		switch a.State {
 		case Normal:
 			frame.Normal++
@@ -322,9 +447,11 @@ func makeFrame(agents []Agent, step int) Frame {
 		case Recovered:
 			frame.Recovered++
 		}
+
 		if a.Vaccinated {
 			frame.Vaccinated++
 		}
+
 		if a.Quarantined {
 			frame.Quarantined++
 		}

@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -119,6 +120,17 @@
   <p class="note">Vaccination reduces infection risk. Asymptomatic people can still spread flu. Quarantined people stay in place until recovery.</p>
 
   <div class="controls">
+    <label for="modeSelect">Execution mode:</label>
+    <select id="modeSelect">
+      <option value="sequential">Sequential</option>
+      <option value="parallel">Parallel</option>
+    </select>
+    <span id="timing" class="note" aria-live="polite">
+      Loading calculation time...
+    </span>
+  </div>
+
+  <div class="controls">
     <button id="playBtn">Pause</button>
     <button id="stepBtn">Step</button>
     <button id="restartBtn">Restart</button>
@@ -136,6 +148,8 @@
     let currentFrame = 0;
     let playing = true;
     let lastTime = 0;
+    let comparison = null;
+    let loadRequest = 0;
 
     const colors = {
       normal: "#16a34a",
@@ -152,7 +166,10 @@
       [0.26,0.76],[0.22,0.70],[0.17,0.67],[0.14,0.61],[0.16,0.55],[0.13,0.49],
       [0.15,0.43],[0.20,0.39],[0.22,0.32],[0.27,0.28],[0.29,0.21],[0.34,0.17]
     ];
-    const tasmania = [[0.70,0.92],[0.74,0.91],[0.77,0.94],[0.75,0.98],[0.71,0.97]];
+
+    const tasmania = [
+      [0.70,0.92],[0.74,0.91],[0.77,0.94],[0.75,0.98],[0.71,0.97]
+    ];
 
     function australiaPath() {
       ctx.beginPath();
@@ -161,6 +178,7 @@
         else ctx.lineTo(x * canvas.width, y * canvas.height);
       });
       ctx.closePath();
+
       tasmania.forEach(([x, y], i) => {
         if (i === 0) ctx.moveTo(x * canvas.width, y * canvas.height);
         else ctx.lineTo(x * canvas.width, y * canvas.height);
@@ -168,10 +186,61 @@
       ctx.closePath();
     }
 
-    async function loadData() {
-      const response = await fetch("/frames");
-      frames = await response.json();
+    async function loadData(mode = "sequential") {
+      const requestId = ++loadRequest;
+
+      const response = await fetch(
+        "/frames?mode=" + encodeURIComponent(mode)
+      );
+
+      if (!response.ok) {
+        throw new Error("Could not load simulation frames");
+      }
+
+      const newFrames = await response.json();
+
+      if (requestId !== loadRequest) return;
+
+      frames = newFrames;
+      currentFrame = 0;
+      lastTime = 0;
+
       draw();
+      updateTiming(mode);
+    }
+
+    function updateTiming(mode) {
+      if (!comparison) return;
+
+      const ms = mode === "parallel"
+        ? comparison.parallelMs
+        : comparison.sequentialMs;
+
+      document.getElementById("timing").textContent =
+        mode + " calculation: " + ms.toFixed(2) + " ms";
+    }
+
+    async function initialize() {
+      const response = await fetch("/metrics");
+
+      if (!response.ok) {
+        throw new Error("Could not load performance metrics");
+      }
+
+      comparison = await response.json();
+
+      document.getElementById("modeSelect")
+        .addEventListener("change", async event => {
+          try {
+            await loadData(event.target.value);
+          } catch (err) {
+            console.error(err);
+            document.getElementById("timing").textContent =
+              "Error loading simulation";
+          }
+        });
+
+      await loadData("sequential");
       requestAnimationFrame(animate);
     }
 
@@ -180,12 +249,14 @@
       if (!frame) return;
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+
       // Ocean backdrop and Australia silhouette.
       ctx.fillStyle = "#dff3f2";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       australiaPath();
       ctx.fillStyle = "#e8f2d4";
       ctx.fill();
+
       ctx.save();
       australiaPath();
       ctx.clip();
@@ -198,31 +269,39 @@
       // Subtle grid lines stay clipped to land.
       ctx.strokeStyle = "#d2dfc5";
       ctx.lineWidth = 1;
+
       for (let x = 0; x <= gridW; x++) {
         ctx.beginPath();
         ctx.moveTo(x * cellW, 0);
         ctx.lineTo(x * cellW, canvas.height);
         ctx.stroke();
       }
+
       for (let y = 0; y <= gridH; y++) {
         ctx.beginPath();
         ctx.moveTo(0, y * cellH);
         ctx.lineTo(canvas.width, y * cellH);
         ctx.stroke();
       }
+
       ctx.restore();
 
-      // Draw agents on their grid cell
+      // Draw agents on their grid cell.
       const radius = Math.min(cellW, cellH) * 0.4;
+
       for (const agent of frame.agents) {
         const cx = (agent.x + 0.5) * cellW;
         const cy = (agent.y + 0.5) * cellH;
 
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+
         ctx.fillStyle = agent.state === "normal" && agent.vaccinated
-          ? "#0e7490" : colors[agent.state] || "#222";
+          ? "#0e7490"
+          : colors[agent.state] || "#222";
+
         ctx.fill();
+
         if (agent.quarantined) {
           ctx.beginPath();
           ctx.setLineDash([2, 2]);
@@ -234,7 +313,7 @@
         }
       }
 
-      // Update HUD stats
+      // Update HUD stats.
       document.getElementById("step").textContent = frame.step;
       document.getElementById("normal").textContent = frame.normal;
       document.getElementById("infected").textContent = frame.infected;
@@ -246,21 +325,26 @@
 
     function animate(timestamp) {
       const speed = Number(document.getElementById("speed").value);
+
       if (playing && timestamp - lastTime > 1000 / speed) {
         if (frames.length > 0) {
           if (currentFrame < frames.length - 1) {
             currentFrame++;
           } else {
-            currentFrame = 0; // Loop back
+            currentFrame = 0;
           }
+
           draw();
         }
+
         lastTime = timestamp;
       }
+
       requestAnimationFrame(animate);
     }
 
     const playBtn = document.getElementById("playBtn");
+
     playBtn.addEventListener("click", () => {
       playing = !playing;
       playBtn.textContent = playing ? "Pause" : "Play";
@@ -269,7 +353,11 @@
     document.getElementById("stepBtn").addEventListener("click", () => {
       playing = false;
       playBtn.textContent = "Play";
-      if (currentFrame < frames.length - 1) currentFrame++;
+
+      if (currentFrame < frames.length - 1) {
+        currentFrame++;
+      }
+
       draw();
     });
 
@@ -278,8 +366,11 @@
       draw();
     });
 
-    loadData().catch(err => {
-      document.body.insertAdjacentHTML("beforeend", "<p style='color:red;'>Could not load frames. Make sure Go server is running.</p>");
+    initialize().catch(err => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        "<p style='color:red;'>Could not load simulation data. Make sure the Go server is running.</p>"
+      );
       console.error(err);
     });
   </script>

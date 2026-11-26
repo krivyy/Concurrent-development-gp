@@ -92,18 +92,17 @@ func TestAgentStaysWhenCellOccupied(t *testing.T) {
 
 func TestAgentMovesToEmptyCell(t *testing.T) {
 	agents := []Agent{
-		{X: 10, Y: 15, State: Normal},
-		{X: 12, Y: 15, State: Normal},
+		{X: 90, Y: 70, State: Normal},
+		{X: 92, Y: 70, State: Normal},
 	}
 
-	// Agent 0 attempts to move right into an empty cell
 	tryMoveAgent(agents, 0, 1, 0)
 
-	// Agent 0 should now be at (11, 15)
-	if agents[0].X != 11 || agents[0].Y != 15 {
+	if agents[0].X != 91 || agents[0].Y != 70 {
 		t.Errorf(
-			"Expected Agent 0 at (11,15), got (%d,%d)",
-			agents[0].X, agents[0].Y,
+			"Expected Agent 0 at (91,70), got (%d,%d)",
+			agents[0].X,
+			agents[0].Y,
 		)
 	}
 }
