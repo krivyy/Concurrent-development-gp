@@ -7,11 +7,13 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"math"
 	"math/rand"
 	"net/http"
 	"os"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -23,7 +25,7 @@ const (
 	GridHeight           = 582
 	PopulationSize       = 100000
 	InitialInfected      = 25
-	MaxSteps             = 320
+	MaxSteps             = 350
 	InfectionChance      = 0.30 // 30% chance to transmit flu on contact
 	RecoverySteps        = 75   // Number of steps until recovered
 	VaccinationRate      = 0.25 // Share of the population vaccinated at the start
@@ -96,9 +98,15 @@ type Frame struct {
 	Quarantined  int `json:"quarantined"`
 	GridWidth    int `json:"gridWidth"`
 	GridHeight   int `json:"gridHeight"`
+
+	Mode    string `json:"mode"`    // "serial" or "parallel", shown on the page
+	Workers int    `json:"workers"` // how many workers run each step
 }
 
 func main() {
+	useParallel := flag.Bool("parallel", false, "run the parallel version")
+	flag.Parse()
+
 	reset()
 
 	// Each request to /frame returns the grid as one byte per cell.
@@ -112,7 +120,11 @@ func main() {
 			if step >= MaxSteps {
 				reset()
 			} else {
-				updateAgents(agents, rng)
+				if *useParallel {
+					updateAgentsParallel(agents, rng)
+				} else {
+					updateAgents(agents, rng)
+				}
 				step++
 			}
 		case "restart":
@@ -120,6 +132,11 @@ func main() {
 		}
 
 		cells, frame := makeFrame(agents, step)
+		frame.Mode, frame.Workers = "serial", 1
+		if *useParallel {
+			// The parallel version starts one worker per CPU core (GOMAXPROCS)
+			frame.Mode, frame.Workers = "parallel", runtime.GOMAXPROCS(0)
+		}
 		statsJSON, _ := json.Marshal(frame)
 		w.Header().Set("X-Stats", string(statsJSON))
 		w.Header().Set("Content-Type", "application/octet-stream")
@@ -131,7 +148,12 @@ func main() {
 	})
 
 	fmt.Println("==================================================")
-	fmt.Println("  Flu Grid Simulation (SO Branch - Shadrach Oboh)")
+	fmt.Println("  Flu Simulation Across Ireland")
+	if *useParallel {
+		fmt.Printf("  Mode: parallel (%d workers)\n", runtime.GOMAXPROCS(0))
+	} else {
+		fmt.Println("  Mode: serial")
+	}
 	fmt.Println("  Running on: http://localhost:8080")
 	fmt.Println("  Press Ctrl+C to stop the server")
 	fmt.Println("==================================================")
