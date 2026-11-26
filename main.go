@@ -8,20 +8,24 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/http"
+	"os"
+	"sort"
+	"sync"
 	"time"
 )
 
 // Simulation settings
 const (
-	GridWidth            = 48
-	GridHeight           = 36
-	PopulationSize       = 150
-	InitialInfected      = 5
-	MaxSteps             = 250
+	GridWidth            = 443
+	GridHeight           = 582
+	PopulationSize       = 100000
+	InitialInfected      = 25
+	MaxSteps             = 320
 	InfectionChance      = 0.30 // 30% chance to transmit flu on contact
-	RecoverySteps        = 30   // Number of steps until recovered
+	RecoverySteps        = 75   // Number of steps until recovered
 	VaccinationRate      = 0.25 // Share of the population vaccinated at the start
 	AsymptomaticRate     = 0.30
 	VaccineRiskReduction = 0.80
@@ -35,20 +39,39 @@ const (
 	Recovered    = "recovered"
 )
 
-// AustraliaOutline is a normalized, simplified outline of mainland Australia.
-// Coordinates are shared by the simulation's land mask and the canvas renderer.
-var AustraliaOutline = []Point{
-	{0.36, 0.08}, {0.43, 0.09}, {0.49, 0.13}, {0.56, 0.14}, {0.62, 0.19},
-	{0.64, 0.28}, {0.70, 0.31}, {0.76, 0.31}, {0.82, 0.37}, {0.89, 0.41},
-	{0.91, 0.49}, {0.88, 0.56}, {0.84, 0.62}, {0.80, 0.69}, {0.78, 0.77},
-	{0.72, 0.81}, {0.67, 0.84}, {0.63, 0.90}, {0.57, 0.91}, {0.53, 0.86},
-	{0.48, 0.85}, {0.43, 0.81}, {0.36, 0.82}, {0.31, 0.78}, {0.26, 0.76},
-	{0.22, 0.70}, {0.17, 0.67}, {0.14, 0.61}, {0.16, 0.55}, {0.13, 0.49},
-	{0.15, 0.43}, {0.20, 0.39}, {0.22, 0.32}, {0.27, 0.28}, {0.29, 0.21},
-	{0.34, 0.17},
-}
+// Cell codes sent to the browser, one byte per grid cell (same order as the colours in index.html)
+const (
+	CellOcean byte = iota
+	CellLand
+	CellNormal
+	CellVaccinated
+	CellInfected
+	CellAsymptomatic
+	CellRecovered
+)
 
-var TasmaniaOutline = []Point{{0.70, 0.92}, {0.74, 0.91}, {0.77, 0.94}, {0.75, 0.98}, {0.71, 0.97}}
+// IrelandOutline is a normalized (0..1) outline of Ireland, read from ireland.json.
+var IrelandOutline = loadOutline("ireland.json")
+
+// landMask[y*GridWidth+x] is true if cell (x, y) is land.
+// The coastline never changes, so this is worked out once at startup
+// instead of running the point-in-polygon test on every move.
+var landMask = buildLandMask()
+
+// occupied[y*GridWidth+x] says who is standing in cell (x, y):
+// 0 means empty, otherwise it is the person's index + 1.
+// It is kept up to date whenever someone is placed or moves, so checking a
+// cell is one lookup instead of looping over every person.
+var occupied = make([]int, GridWidth*GridHeight)
+
+// The current state of the simulation. The page asks for one step at a time,
+// so these live between requests. mu stops two requests running a step at once.
+var (
+	agents []Agent
+	step   int
+	rng    = rand.New(rand.NewSource(time.Now().UnixNano()))
+	mu     sync.Mutex
+)
 
 type Point struct{ X, Y float64 }
 
@@ -62,62 +85,45 @@ type Agent struct {
 	InfectedCounter int    `json:"-"`
 }
 
-// Frame stores a snapshot of the grid at each step
+// Frame holds the counts for one step (sent to the page with each step)
 type Frame struct {
-	Step         int     `json:"step"`
-	Agents       []Agent `json:"agents"`
-	Normal       int     `json:"normal"`
-	Infected     int     `json:"infected"`
-	Recovered    int     `json:"recovered"`
-	Asymptomatic int     `json:"asymptomatic"`
-	Vaccinated   int     `json:"vaccinated"`
-	Quarantined  int     `json:"quarantined"`
-	GridWidth    int     `json:"gridWidth"`
-	GridHeight   int     `json:"gridHeight"`
+	Step         int `json:"step"`
+	Normal       int `json:"normal"`
+	Infected     int `json:"infected"`
+	Recovered    int `json:"recovered"`
+	Asymptomatic int `json:"asymptomatic"`
+	Vaccinated   int `json:"vaccinated"`
+	Quarantined  int `json:"quarantined"`
+	GridWidth    int `json:"gridWidth"`
+	GridHeight   int `json:"gridHeight"`
 }
 
 func main() {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	agents := make([]Agent, PopulationSize)
-	landCells := make([]Point, 0)
-	for y := 0; y < GridHeight; y++ {
-		for x := 0; x < GridWidth; x++ {
-			if onAustralia(float64(x)+0.5, float64(y)+0.5) {
-				landCells = append(landCells, Point{float64(x), float64(y)})
+	reset()
+
+	// Each request to /frame returns the grid as one byte per cell.
+	// ?action=next advances one step, ?action=restart starts again.
+	http.HandleFunc("/frame", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		switch r.URL.Query().Get("action") {
+		case "next":
+			if step >= MaxSteps {
+				reset()
+			} else {
+				updateAgents(agents, rng)
+				step++
 			}
+		case "restart":
+			reset()
 		}
-	}
 
-	// Place the population on land cells only.
-	// Place the population on land cells only.
-	placeAgents(agents, landCells, rng)
-
-	// Vaccinate a randomly selected share of the population.
-	vaccinationCount := int(float64(PopulationSize)*VaccinationRate + 0.5)
-	for _, i := range rng.Perm(PopulationSize)[:vaccinationCount] {
-		agents[i].Vaccinated = true
-	}
-
-	// Infect the initial people.
-	for i := 0; i < InitialInfected && i < PopulationSize; i++ {
-		agents[i].State = infectedState(rng)
-		agents[i].InfectedCounter = RecoverySteps
-		agents[i].Quarantined = rng.Float64() < 0.70
-	}
-
-	// 3. Pre-compute simulation frames
-	frames := make([]Frame, 0, MaxSteps+1)
-	frames = append(frames, makeFrame(agents, 0))
-
-	for step := 1; step <= MaxSteps; step++ {
-		updateAgents(agents, rng)
-		frames = append(frames, makeFrame(agents, step))
-	}
-
-	// 4. Web server to show the graphic visualization
-	http.HandleFunc("/frames", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(frames)
+		cells, frame := makeFrame(agents, step)
+		statsJSON, _ := json.Marshal(frame)
+		w.Header().Set("X-Stats", string(statsJSON))
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(cells)
 	})
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +138,40 @@ func main() {
 
 	if err := http.ListenAndServe("localhost:8080", nil); err != nil {
 		fmt.Println("Server error:", err)
+	}
+}
+
+// reset places, vaccinates and infects a fresh population.
+func reset() {
+	step = 0
+	agents = make([]Agent, PopulationSize)
+	for i := range occupied {
+		occupied[i] = 0
+	}
+
+	landCells := make([]Point, 0)
+	for y := 0; y < GridHeight; y++ {
+		for x := 0; x < GridWidth; x++ {
+			if isLand(x, y) {
+				landCells = append(landCells, Point{float64(x), float64(y)})
+			}
+		}
+	}
+
+	// Place the population on land cells only.
+	placeAgents(agents, landCells, rng)
+
+	// Vaccinate a randomly selected share of the population.
+	vaccinationCount := int(math.Round(PopulationSize * VaccinationRate))
+	for _, i := range rng.Perm(PopulationSize)[:vaccinationCount] {
+		agents[i].Vaccinated = true
+	}
+
+	// Infect the initial people.
+	for i := 0; i < InitialInfected && i < PopulationSize; i++ {
+		agents[i].State = infectedState(rng)
+		agents[i].InfectedCounter = RecoverySteps
+		agents[i].Quarantined = rng.Float64() < 0.70
 	}
 }
 
@@ -150,20 +190,12 @@ func placeAgents(agents []Agent, landCells []Point, rng *rand.Rand) {
 			Y:     int(cell.Y),
 			State: Normal,
 		}
+		occupied[agents[i].Y*GridWidth+agents[i].X] = i + 1
 	}
 }
 
-func isOccupied(agents []Agent, movingIndex, x, y int) bool {
-	for i, agent := range agents {
-		if i == movingIndex {
-			continue
-		}
-
-		if agent.X == x && agent.Y == y {
-			return true
-		}
-	}
-	return false
+func isOccupied(x, y int) bool {
+	return occupied[y*GridWidth+x] != 0
 }
 
 func tryMoveAgent(agents []Agent, movingIndex, dx, dy int) {
@@ -174,9 +206,11 @@ func tryMoveAgent(agents []Agent, movingIndex, dx, dy int) {
 
 	if nx >= 0 && nx < GridWidth &&
 		ny >= 0 && ny < GridHeight &&
-		onAustralia(float64(nx)+0.5, float64(ny)+0.5) &&
-		!isOccupied(agents, movingIndex, nx, ny) {
+		isLand(nx, ny) &&
+		!isOccupied(nx, ny) {
 
+		occupied[agent.Y*GridWidth+agent.X] = 0     // leave the old cell
+		occupied[ny*GridWidth+nx] = movingIndex + 1 // take the new cell
 		agent.X, agent.Y = nx, ny
 	}
 }
@@ -229,17 +263,20 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 			continue
 		}
 
-		// Check proximity to any infected person
-		for j := range agents {
-			if oldStates[j] != Infected && oldStates[j] != Asymptomatic {
-				continue
-			}
+		// Check the 8 cells around this person for sick neighbours
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				x := agents[i].X + dx
+				y := agents[i].Y + dy
+				if x < 0 || x >= GridWidth || y < 0 || y >= GridHeight {
+					continue
+				}
 
-			// Distance on the grid (Chebyshev distance <= 1 means same or adjacent cell)
-			distX := abs(agents[i].X - agents[j].X)
-			distY := abs(agents[i].Y - agents[j].Y)
+				j := occupied[y*GridWidth+x] - 1 // who is in that cell (-1 = nobody)
+				if j < 0 || (oldStates[j] != Infected && oldStates[j] != Asymptomatic) {
+					continue
+				}
 
-			if distX <= 1 && distY <= 1 {
 				chance := InfectionChance
 				if agents[i].Vaccinated {
 					chance *= 1 - VaccineRiskReduction
@@ -248,8 +285,7 @@ func updateAgents(agents []Agent, rng *rand.Rand) {
 					chance *= 0.65
 				}
 				if rng.Float64() < chance {
-					newInfections[i] = true
-					break // Person caught it, move to next person
+					newInfections[i] = true // once caught, it stays caught
 				}
 			}
 		}
@@ -276,51 +312,84 @@ func infectedState(rng *rand.Rand) string {
 	return Infected
 }
 
-// onAustralia uses an even/odd point-in-polygon test in grid coordinates.
-func onAustralia(x, y float64) bool {
-	if inPolygon(x, y, AustraliaOutline) || inPolygon(x, y, TasmaniaOutline) {
-		return true
+// loadOutline reads a list of [x, y] points (each between 0 and 1) from a JSON file.
+func loadOutline(path string) []Point {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
 	}
-	return false
+	var raw [][2]float64
+	if err := json.Unmarshal(data, &raw); err != nil {
+		panic(err)
+	}
+	outline := make([]Point, len(raw))
+	for i, p := range raw {
+		outline[i] = Point{p[0], p[1]}
+	}
+	return outline
 }
 
-func inPolygon(x, y float64, outline []Point) bool {
-	inside := false
-	for i, j := 0, len(outline)-1; i < len(outline); j, i = i, i+1 {
-		xi, yi := outline[i].X*GridWidth, outline[i].Y*GridHeight
-		xj, yj := outline[j].X*GridWidth, outline[j].Y*GridHeight
-		if (yi > y) != (yj > y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi {
-			inside = !inside
+// buildLandMask works out which cells are land, one row at a time:
+// it finds where the row crosses the coastline, then marks the cells
+// between each pair of crossings as land (same idea as the even/odd test).
+func buildLandMask() []bool {
+	mask := make([]bool, GridWidth*GridHeight)
+	for y := 0; y < GridHeight; y++ {
+		cy := float64(y) + 0.5 // centre of the row
+		crossings := []float64{}
+		for i, j := 0, len(IrelandOutline)-1; i < len(IrelandOutline); j, i = i, i+1 {
+			xi, yi := IrelandOutline[i].X*GridWidth, IrelandOutline[i].Y*GridHeight
+			xj, yj := IrelandOutline[j].X*GridWidth, IrelandOutline[j].Y*GridHeight
+			if (yi > cy) != (yj > cy) {
+				crossings = append(crossings, (xj-xi)*(cy-yi)/(yj-yi)+xi)
+			}
+		}
+		sort.Float64s(crossings)
+		for k := 0; k+1 < len(crossings); k += 2 {
+			for x := 0; x < GridWidth; x++ {
+				cx := float64(x) + 0.5 // centre of the cell
+				if cx >= crossings[k] && cx < crossings[k+1] {
+					mask[y*GridWidth+x] = true
+				}
+			}
 		}
 	}
-	return inside
+	return mask
 }
 
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
+// isLand looks up whether cell (x, y) is land. The caller must make sure
+// (x, y) is inside the grid.
+func isLand(x, y int) bool {
+	return landMask[y*GridWidth+x]
 }
 
-func makeFrame(agents []Agent, step int) Frame {
-	frame := Frame{
-		Step:       step,
-		Agents:     append([]Agent(nil), agents...),
-		GridWidth:  GridWidth,
-		GridHeight: GridHeight,
+// makeFrame turns the grid into one byte per cell (for the page to draw) and counts each group.
+func makeFrame(agents []Agent, step int) ([]byte, Frame) {
+	cells := make([]byte, GridWidth*GridHeight)
+	for i, land := range landMask {
+		if land {
+			cells[i] = CellLand
+		}
 	}
 
+	frame := Frame{Step: step, GridWidth: GridWidth, GridHeight: GridHeight}
 	for _, a := range agents {
+		code := CellNormal
 		switch a.State {
 		case Normal:
 			frame.Normal++
+			if a.Vaccinated {
+				code = CellVaccinated
+			}
 		case Infected:
 			frame.Infected++
+			code = CellInfected
 		case Asymptomatic:
 			frame.Asymptomatic++
+			code = CellAsymptomatic
 		case Recovered:
 			frame.Recovered++
+			code = CellRecovered
 		}
 		if a.Vaccinated {
 			frame.Vaccinated++
@@ -328,7 +397,7 @@ func makeFrame(agents []Agent, step int) Frame {
 		if a.Quarantined {
 			frame.Quarantined++
 		}
+		cells[a.Y*GridWidth+a.X] = code
 	}
-
-	return frame
+	return cells, frame
 }
