@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Australia Flu Simulation</title>
+  <title>Ireland Flu Simulation</title>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -36,7 +36,8 @@
     canvas {
       display: block;
       width: 100%;
-      max-width: 800px;
+      max-width: 520px;
+      height: auto;
       background: #dff3f2;
       border: 2px solid #cbd5e1;
       border-radius: 12px;
@@ -93,195 +94,110 @@
   </style>
 </head>
 <body>
-  <h1>Flu Spread Across Australia</h1>
-  <p class="subtitle">An agent-based outbreak simulation on an Australia-shaped map</p>
+<h1>Flu Spread Across Ireland</h1>
+<p class="subtitle">An agent-based outbreak simulation on an Ireland-shaped map</p>
 
-  <div class="stats">
-    <span>Step: <span id="step">0</span></span>
-    <span class="green">Susceptible: <span id="normal">0</span></span>
-    <span style="color:#0e7490">Vaccinated: <span id="vaccinated">0</span></span>
-    <span class="red">Symptomatic: <span id="infected">0</span></span>
-    <span style="color:#b45309">Asymptomatic: <span id="asymptomatic">0</span></span>
-    <span class="blue">Recovered: <span id="recovered">0</span></span>
-    <span style="color:#475569">Quarantined: <span id="quarantined">0</span></span>
-  </div>
+<div class="stats">
+  <span>Step: <span id="step">0</span></span>
+  <span class="green">Susceptible: <span id="normal">0</span></span>
+  <span style="color:#0e7490">Vaccinated: <span id="vaccinated">0</span></span>
+  <span class="red">Symptomatic: <span id="infected">0</span></span>
+  <span style="color:#b45309">Asymptomatic: <span id="asymptomatic">0</span></span>
+  <span class="blue">Recovered: <span id="recovered">0</span></span>
+  <span style="color:#475569">Quarantined: <span id="quarantined">0</span></span>
+</div>
 
-  <canvas id="simulation" width="800" height="600"></canvas>
+<canvas id="simulation"></canvas>
 
-  <div class="legend">
-    <span><span class="dot dot-normal"></span> Susceptible</span>
-    <span><span class="dot dot-vaccinated"></span> Vaccinated (lower risk)</span>
-    <span><span class="dot dot-infected"></span> Symptomatic</span>
-    <span><span class="dot dot-asymptomatic"></span> Asymptomatic</span>
-    <span><span class="dot dot-recovered"></span> Recovered</span>
-    <span>Dashed ring = quarantined</span>
-  </div>
-  <p class="note">Vaccination reduces infection risk. Asymptomatic people can still spread flu. Quarantined people stay in place until recovery.</p>
+<div class="legend">
+  <span><span class="dot dot-normal"></span> Susceptible</span>
+  <span><span class="dot dot-vaccinated"></span> Vaccinated (lower risk)</span>
+  <span><span class="dot dot-infected"></span> Symptomatic</span>
+  <span><span class="dot dot-asymptomatic"></span> Asymptomatic</span>
+  <span><span class="dot dot-recovered"></span> Recovered</span>
+</div>
+<p class="note">Vaccination reduces infection risk. Asymptomatic people can still spread flu. Quarantined people stay in place until recovery. Each dot is one person (100,000 in total).</p>
 
-  <div class="controls">
-    <button id="playBtn">Pause</button>
-    <button id="stepBtn">Step</button>
-    <button id="restartBtn">Restart</button>
-    <label>
-      Speed:
-      <input id="speed" type="range" min="1" max="25" value="8">
-    </label>
-  </div>
+<div class="controls">
+  <button id="playBtn">Pause</button>
+  <button id="stepBtn">Step</button>
+  <button id="restartBtn">Restart</button>
+  <label>
+    Speed:
+    <input id="speed" type="range" min="1" max="25" value="8">
+  </label>
+</div>
 
-  <script>
-    const canvas = document.getElementById("simulation");
-    const ctx = canvas.getContext("2d");
+<script>
+  const canvas = document.getElementById("simulation");
+  const ctx = canvas.getContext("2d");
 
-    let frames = [];
-    let currentFrame = 0;
-    let playing = true;
-    let lastTime = 0;
+  let playing = true;
+  let image = null;
 
-    const colors = {
-      normal: "#16a34a",
-      infected: "#dc2626",
-      asymptomatic: "#f59e0b",
-      recovered: "#2563eb"
-    };
+  // One colour per cell code sent by the server (same order as in main.go)
+  const colors = [
+    [223, 243, 242], // ocean
+    [232, 242, 212], // empty land
+    [22, 163, 74],   // susceptible
+    [14, 116, 144],  // vaccinated
+    [220, 38, 38],   // symptomatic
+    [245, 158, 11],  // asymptomatic
+    [37, 99, 235]    // recovered
+  ];
 
-    const australia = [
-      [0.36,0.08],[0.43,0.09],[0.49,0.13],[0.56,0.14],[0.62,0.19],[0.64,0.28],
-      [0.70,0.31],[0.76,0.31],[0.82,0.37],[0.89,0.41],[0.91,0.49],[0.88,0.56],
-      [0.84,0.62],[0.80,0.69],[0.78,0.77],[0.72,0.81],[0.67,0.84],[0.63,0.90],
-      [0.57,0.91],[0.53,0.86],[0.48,0.85],[0.43,0.81],[0.36,0.82],[0.31,0.78],
-      [0.26,0.76],[0.22,0.70],[0.17,0.67],[0.14,0.61],[0.16,0.55],[0.13,0.49],
-      [0.15,0.43],[0.20,0.39],[0.22,0.32],[0.27,0.28],[0.29,0.21],[0.34,0.17]
-    ];
-    const tasmania = [[0.70,0.92],[0.74,0.91],[0.77,0.94],[0.75,0.98],[0.71,0.97]];
+  async function load(action) {
+    const response = await fetch("/frame?action=" + action);
+    const stats = JSON.parse(response.headers.get("X-Stats"));
+    const cells = new Uint8Array(await response.arrayBuffer());
 
-    function australiaPath() {
-      ctx.beginPath();
-      australia.forEach(([x, y], i) => {
-        if (i === 0) ctx.moveTo(x * canvas.width, y * canvas.height);
-        else ctx.lineTo(x * canvas.width, y * canvas.height);
-      });
-      ctx.closePath();
-      tasmania.forEach(([x, y], i) => {
-        if (i === 0) ctx.moveTo(x * canvas.width, y * canvas.height);
-        else ctx.lineTo(x * canvas.width, y * canvas.height);
-      });
-      ctx.closePath();
+    if (!image) {
+      canvas.width = stats.gridWidth;
+      canvas.height = stats.gridHeight;
+      image = ctx.createImageData(canvas.width, canvas.height);
     }
 
-    async function loadData() {
-      const response = await fetch("/frames");
-      frames = await response.json();
-      draw();
-      requestAnimationFrame(animate);
+    // Each grid cell is one pixel
+    const px = image.data;
+    for (let i = 0; i < cells.length; i++) {
+      const c = colors[cells[i]];
+      px[i * 4] = c[0];
+      px[i * 4 + 1] = c[1];
+      px[i * 4 + 2] = c[2];
+      px[i * 4 + 3] = 255;
     }
+    ctx.putImageData(image, 0, 0);
 
-    function draw() {
-      const frame = frames[currentFrame];
-      if (!frame) return;
-
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      // Ocean backdrop and Australia silhouette.
-      ctx.fillStyle = "#dff3f2";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      australiaPath();
-      ctx.fillStyle = "#e8f2d4";
-      ctx.fill();
-      ctx.save();
-      australiaPath();
-      ctx.clip();
-
-      const gridW = frame.gridWidth || 40;
-      const gridH = frame.gridHeight || 30;
-      const cellW = canvas.width / gridW;
-      const cellH = canvas.height / gridH;
-
-      // Subtle grid lines stay clipped to land.
-      ctx.strokeStyle = "#d2dfc5";
-      ctx.lineWidth = 1;
-      for (let x = 0; x <= gridW; x++) {
-        ctx.beginPath();
-        ctx.moveTo(x * cellW, 0);
-        ctx.lineTo(x * cellW, canvas.height);
-        ctx.stroke();
-      }
-      for (let y = 0; y <= gridH; y++) {
-        ctx.beginPath();
-        ctx.moveTo(0, y * cellH);
-        ctx.lineTo(canvas.width, y * cellH);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // Draw agents on their grid cell
-      const radius = Math.min(cellW, cellH) * 0.4;
-      for (const agent of frame.agents) {
-        const cx = (agent.x + 0.5) * cellW;
-        const cy = (agent.y + 0.5) * cellH;
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fillStyle = agent.state === "normal" && agent.vaccinated
-          ? "#0e7490" : colors[agent.state] || "#222";
-        ctx.fill();
-        if (agent.quarantined) {
-          ctx.beginPath();
-          ctx.setLineDash([2, 2]);
-          ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
-          ctx.strokeStyle = "#334155";
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      }
-
-      // Update HUD stats
-      document.getElementById("step").textContent = frame.step;
-      document.getElementById("normal").textContent = frame.normal;
-      document.getElementById("infected").textContent = frame.infected;
-      document.getElementById("recovered").textContent = frame.recovered;
-      document.getElementById("asymptomatic").textContent = frame.asymptomatic;
-      document.getElementById("vaccinated").textContent = frame.vaccinated;
-      document.getElementById("quarantined").textContent = frame.quarantined;
+    // Update HUD stats
+    for (const key of ["step", "normal", "infected", "recovered", "asymptomatic", "vaccinated", "quarantined"]) {
+      document.getElementById(key).textContent = stats[key].toLocaleString();
     }
+  }
 
-    function animate(timestamp) {
-      const speed = Number(document.getElementById("speed").value);
-      if (playing && timestamp - lastTime > 1000 / speed) {
-        if (frames.length > 0) {
-          if (currentFrame < frames.length - 1) {
-            currentFrame++;
-          } else {
-            currentFrame = 0; // Loop back
-          }
-          draw();
-        }
-        lastTime = timestamp;
-      }
-      requestAnimationFrame(animate);
-    }
+  async function tick() {
+    if (playing) await load("next");
+    const speed = Number(document.getElementById("speed").value);
+    setTimeout(tick, 1000 / speed);
+  }
 
-    const playBtn = document.getElementById("playBtn");
-    playBtn.addEventListener("click", () => {
-      playing = !playing;
-      playBtn.textContent = playing ? "Pause" : "Play";
-    });
+  const playBtn = document.getElementById("playBtn");
+  playBtn.addEventListener("click", () => {
+    playing = !playing;
+    playBtn.textContent = playing ? "Pause" : "Play";
+  });
 
-    document.getElementById("stepBtn").addEventListener("click", () => {
-      playing = false;
-      playBtn.textContent = "Play";
-      if (currentFrame < frames.length - 1) currentFrame++;
-      draw();
-    });
+  document.getElementById("stepBtn").addEventListener("click", () => {
+    playing = false;
+    playBtn.textContent = "Play";
+    load("next");
+  });
 
-    document.getElementById("restartBtn").addEventListener("click", () => {
-      currentFrame = 0;
-      draw();
-    });
+  document.getElementById("restartBtn").addEventListener("click", () => load("restart"));
 
-    loadData().catch(err => {
-      document.body.insertAdjacentHTML("beforeend", "<p style='color:red;'>Could not load frames. Make sure Go server is running.</p>");
-      console.error(err);
-    });
-  </script>
+  load("").then(tick).catch(err => {
+    document.body.insertAdjacentHTML("beforeend", "<p style='color:red;'>Could not load the simulation. Make sure Go server is running.</p>");
+    console.error(err);
+  });
+</script>
 </body>
-</html>
+</html>
