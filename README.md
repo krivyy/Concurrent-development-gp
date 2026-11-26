@@ -26,6 +26,7 @@ Open [http://localhost:8080](http://localhost:8080) in your web browser to view 
 ## Testing and Verification
 
 **Contributor:** Isabel Rafter (`isabel-agent-testing` branch)
+**Contributor:** Adam Dowling ('AD-parallel-simulation' branch)
 
 ### Overview
 
