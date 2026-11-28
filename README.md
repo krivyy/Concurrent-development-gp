@@ -3,7 +3,7 @@
 **License:** GNU General Public License v3  
 
 ## Contributors
-* **Shadrach Oboh** (`SO` branch): original simulation.
+* **Shadrach Oboh** (`SO` branch): built the original grid-based SIR simulation and browser visualization, then added the Australia map prototype, vaccination, quarantine, and asymptomatic infections.
 * **Isabel Rafter** (`isabel-agent-testing` branch): unique starting positions, collision prevention and automated tests.
 * **Adam** (`AD-grid-improvement` branch): grid improvements and the parallel version.
 * **Terry**: switched the map to Ireland, increased the grid and population, and optimised the serial version.
