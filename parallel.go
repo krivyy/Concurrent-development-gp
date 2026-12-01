@@ -158,6 +158,18 @@ func (b *parallelBuffers) resize(count int) {
 	clear(b.newInfections)
 }
 
+// updateAgentsParallel is the IMPROVED parallel step.
+//
+// It follows the same rules as Adam's original version, but moves the slow
+// one-core work into the parallel phases:
+//   - Picking directions: each chunk now uses its own workerRandom inside
+//     Phase 1, instead of one thread using the shared rng for everyone.
+//   - The snapshot and grid fill (Phase 0) run in parallel.
+//   - The grid is updated during Phase 2 for the people who move, instead of
+//     being wiped and rebuilt for everyone in a separate one-core phase.
+//
+// Only Phase 2 (resolving moves) is left on one core, so far less of each step
+// is serial and the speed-up can grow with more cores.
 func updateAgentsParallel(agents []Agent, rng *rand.Rand) {
 	count := len(agents)
 	if count == 0 {
@@ -171,32 +183,42 @@ func updateAgentsParallel(agents []Agent, rng *rand.Rand) {
 	oldStates := buffers.oldStates
 	occupied := buffers.occupied
 
-	for i := range agents {
-		a := &agents[i]
+	// One seed per phase, taken from the shared rng on this thread only.
+	// Each chunk then makes its own random numbers from it (workerRandom),
+	// so the workers never share a random number generator.
+	moveSeed := uint64(rng.Int63())
+	infectionSeed := uint64(rng.Int63())
+	stateSeed := uint64(rng.Int63())
 
-		oldStates[i] = a.State
-		occupied[a.Y*GridWidth+a.X] = i + 1
-	}
-
-	for i := range agents {
-		if !agents[i].Quarantined {
-			buffers.directions[i] = cell{
-				rng.Intn(3) - 1,
-				rng.Intn(3) - 1,
-			}
-		}
-	}
-
-	// Parallel movement proposals and recovery.
+	// Phase 0 (parallel): remember everyone's state and fill the grid.
+	// Each person writes only their own oldStates entry and their own cell,
+	// and no two people share a cell, so no two workers write the same place.
 	parallelFor(count, func(start, end int) {
+		for i := start; i < end; i++ {
+			a := &agents[i]
+			oldStates[i] = a.State
+			occupied[a.Y*GridWidth+a.X] = i + 1
+		}
+	})
+
+	// Phase 1 (parallel): pick a direction, propose a move, and progress recovery.
+	// A move is only proposed into a cell that was empty at the START of the step.
+	parallelFor(count, func(start, end int) {
+		local := workerRandom{
+			state: moveSeed ^
+				uint64(start+1)*0x9e3779b97f4a7c15,
+		}
+
 		for i := start; i < end; i++ {
 			a := &agents[i]
 
 			buffers.proposed[i] = cell{a.X, a.Y}
 
 			if !a.Quarantined {
-				nx := a.X + buffers.directions[i].x
-				ny := a.Y + buffers.directions[i].y
+				dx := int(local.Float64()*3) - 1 // -1, 0 or +1
+				dy := int(local.Float64()*3) - 1
+				nx := a.X + dx
+				ny := a.Y + dy
 
 				if nx >= 0 && nx < GridWidth &&
 					ny >= 0 && ny < GridHeight &&
@@ -221,7 +243,9 @@ func updateAgentsParallel(agents []Agent, rng *rand.Rand) {
 		}
 	})
 
-	// Resolve movement conflicts before infection processing.
+	// Phase 2 (one core): resolve moves in person-number order, so the lower
+	// number wins a clash. The grid is updated here for movers only (free the
+	// old cell, take the new one), so it is correct afterwards without a rebuild.
 	for i := range agents {
 		if !buffers.canMove[i] {
 			continue
@@ -236,21 +260,14 @@ func updateAgentsParallel(agents []Agent, rng *rand.Rand) {
 
 		buffers.reserved[pos] = true
 
+		occupied[agents[i].Y*GridWidth+agents[i].X] = 0
+		occupied[pos] = i + 1
+
 		agents[i].X = target.x
 		agents[i].Y = target.y
 	}
 
-	// Rebuild the occupied-cell lookup after movement.
-	clear(occupied)
-
-	for i := range agents {
-		a := &agents[i]
-		occupied[a.Y*GridWidth+a.X] = i + 1
-	}
-
-	infectionSeed := uint64(rng.Int63())
-
-	// Parallel infection detection.
+	// Phase 3 (parallel): find infections. Same as the original.
 	parallelFor(count, func(start, end int) {
 		local := workerRandom{
 			state: infectionSeed ^
@@ -322,9 +339,7 @@ func updateAgentsParallel(agents []Agent, rng *rand.Rand) {
 		}
 	})
 
-	stateSeed := uint64(rng.Int63())
-
-	// Parallel infection and quarantine updates.
+	// Phase 4 (parallel): apply infections. Same as the original.
 	parallelFor(count, func(start, end int) {
 		local := workerRandom{
 			state: stateSeed ^
@@ -357,4 +372,4 @@ func updateAgentsParallel(agents []Agent, rng *rand.Rand) {
 				local.Float64() < quarantineChance
 		}
 	})
-}
+}
