@@ -1,7 +1,7 @@
 
 # Project Ideas and Design Decisions
 
-**Project:** Concurrent Development – Flu Simulation Across Australia
+**Project:** Concurrent Development – Flu Simulation Across Ireland (the first prototype used a map of Australia)
 
 ## Purpose
 
@@ -30,7 +30,7 @@ Consider using more contrasting colours for the different agent states, blue and
 **Reasoning:**
 This would make the simulation easier to interpret and improve the clarity of the visualisation.
 
-**Status:** Proposed – awaiting team discussion.
+**Status:** Deferred – vaccinated people are still shown in teal and recovered people in blue; the page shows a separate count for each state.
 
 ---
 
@@ -51,7 +51,9 @@ How should we prevent collisions when multiple goroutines attempt to move agents
 **Reasoning:**
 Concurrent updates could introduce race conditions or inconsistent agent positions. We need to balance correctness with parallel performance.
 
-**Status:** Proposed – further investigation required.
+**Status:** Implemented.
+
+**Decision and rationale:** The parallel version uses the second approach rather than a mutex. Workers propose moves in parallel into cells that were empty at the start of the step, then the moves are resolved on one core in person-number order, so the lower number wins a clash. This avoids locking on every move and gives the same result every time for the same seed and worker count. `go test -race` and `TestSimulationRepeatableAndValid` check it.
 
 ---
 
@@ -100,8 +102,6 @@ Increasing grid resolution may require adjustments to population size and moveme
 
 These alternatives could also be investigated to determine their impact on computational performance and parallel speed-up.
 
-**Status:** Proposed – for team discussion.
+**Status:** Implemented.
 
-**Decision and rationale (when agreed):**
-
-To be completed following team discussion.
+**Decision and rationale:** We switched to a smaller country, Ireland, and increased the grid to 443 × 582 cells with 100,000 people, keeping one person per cell. This gives each cell a much smaller area and a busier population while keeping collision detection and infection checks simple.

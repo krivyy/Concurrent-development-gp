@@ -1,5 +1,3 @@
-// Name: Shadrach Oboh
-// Branch: SO
 // Concurrent Development - Flu Simulation on a Grid (SIR Model)
 // License: GNU General Public License v3
 

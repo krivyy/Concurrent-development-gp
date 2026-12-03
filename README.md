@@ -137,7 +137,7 @@ go run . benchmark -sizes 25000,50000,100000,200000 -threads 1,2,4,8,16 -iterati
 
 Select worker counts no higher than the available `GOMAXPROCS`; omit `-threads` to select the supported defaults. On a machine with more available logical threads, an additional count can be supplied, for example `-threads 1,2,4,8,16,20`. See `go run . benchmark -h` for options.
 
-**The default output path is `BenchmarkResults/benchmark_results.csv`, which contains the committed results below. Running `go run . benchmark` without `-output` replaces that file.** Use a separate filename for each machine to preserve the existing results.
+**The committed results are in `BenchmarkResults/isabel_results.csv` (Intel Core i9-13900H, the main results) and `BenchmarkResults/terry_results.csv` (AMD Ryzen AI 7 350). Running `go run . benchmark` without `-output` writes `BenchmarkResults/benchmark_results.csv`.** Use a separate filename for each machine to preserve the existing results.
 
 The CSV records each iteration's elapsed time, the configuration average, population, mode, workers, steps, seed and machine details. Parallel rows also include:
 
@@ -158,34 +158,79 @@ python3 -m jupyterlab
 
 On Windows, use `py` in place of `python3` if needed. Open [benchmark_visualisation.ipynb](BenchmarkResults/benchmark_visualisation.ipynb) and run its cells in order. It can also be opened with the Jupyter extension in VS Code.
 
-In the first code cell, set `CSV_PATH` to the results file and `OUTPUT_DIR` to a separate folder for that machine. Paths are relative to the notebook's working directory; check the current directory if a file is not found. The notebook detects the CPU of the computer running it: when analysing another machine's results, set `CPU_NAME` to the machine that produced the CSV. It displays four graphs and saves them as PNG files.
+The notebook is set to the main results: `CSV_PATH` is `isabel_results.csv` and `CPU_NAME` is `Intel Core i9-13900H`. To view another results file, change both in the first code cell (for example `terry_results.csv` and `AMD Ryzen AI 7 350`), and set `OUTPUT_DIR` to a separate folder so the committed graphs are not replaced. To label results measured on the computer running the notebook, use `CPU_NAME = detect_cpu_name()`. Paths are relative to the notebook's working directory. It displays four graphs and saves them as PNG files.
 
 Run the benchmark separately on each machine with matching settings, different machine labels and different output filenames. Record CPU model, power mode and background workload, and close other demanding applications during measurement. Results describe the existing simulation implementations, not the performance of the full browser application.
 
 ## Benchmark results
 
-The committed results were measured on an **AMD Ryzen AI 7 350** laptop (8 cores, 16 logical threads), Windows, Go 1.27.1. The run used the default population sizes and worker counts, seed 42, 20 steps and five timed iterations per setting, plus an excluded warmup. The tables show averages; the complete measurements are in [benchmark_results.csv](BenchmarkResults/benchmark_results.csv).
+The main results were measured on an **Intel Core i9-13900H** laptop (14 cores: 6 performance cores and 8 efficiency cores, 20 logical threads), Windows, Go 1.27.2. The run used the default population sizes, worker counts 1, 2, 4, 8, 16 and 20, seed 42, 20 steps and five timed iterations per setting, plus an excluded warmup. The tables show averages; the complete measurements are in [isabel_results.csv](BenchmarkResults/isabel_results.csv), and the notebook and graphs use these results.
 
 ### Average time per step (ms)
 
-| Population | Serial | 1 worker | 2 workers | 4 workers | 8 workers | 16 workers |
-|---|---:|---:|---:|---:|---:|---:|
-| 25,000 | 1.14 | 0.99 | 0.70 | 0.67 | 0.60 | 0.51 |
-| 50,000 | 2.72 | 2.41 | 1.79 | 1.56 | 1.05 | 0.90 |
-| 100,000 | 7.72 | 7.86 | 4.65 | 3.48 | 2.57 | 1.73 |
-| 200,000 | 11.86 | 10.57 | 6.19 | 4.49 | 3.54 | 2.59 |
+| Population | Serial | 1 worker | 2 workers | 4 workers | 8 workers | 16 workers | 20 workers |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 25,000 | 1.26 | 1.67 | 1.06 | 1.23 | 1.03 | 1.22 | 1.11 |
+| 50,000 | 3.17 | 3.66 | 2.02 | 2.08 | 1.84 | 1.71 | 1.56 |
+| 100,000 | 8.95 | 9.56 | 5.48 | 3.97 | 3.20 | 3.07 | 3.24 |
+| 200,000 | 13.48 | 12.80 | 6.91 | 6.19 | 4.46 | 3.82 | 3.65 |
 
 ### Speed-up and efficiency at 100,000 agents
 
 | Workers | Absolute speed-up vs serial | Relative speed-up vs 1 worker | Efficiency |
 |---|---:|---:|---:|
-| 1 | 0.98× | 1.00× | 100% |
-| 2 | 1.66× | 1.69× | 84% |
-| 4 | 2.22× | 2.26× | 56% |
-| 8 | 3.00× | 3.05× | 38% |
-| 16 | 4.47× | 4.55× | 28% |
+| 1 | 0.94× | 1.00× | 100% |
+| 2 | 1.63× | 1.75× | 87% |
+| 4 | 2.26× | 2.41× | 60% |
+| 8 | 2.79× | 2.99× | 37% |
+| 16 | 2.91× | 3.11× | 19% |
+| 20 | 2.77× | 2.96× | 15% |
 
-### Results with 16 workers
+### Results with 20 workers
+
+| Population | Absolute speed-up | Relative speed-up | Efficiency |
+|---|---:|---:|---:|
+| 25,000 | 1.13× | 1.50× | 8% |
+| 50,000 | 2.03× | 2.34× | 12% |
+| 100,000 | 2.77× | 2.96× | 15% |
+| 200,000 | 3.70× | 3.51× | 18% |
+
+### Best absolute speed-up for each population
+
+| Population | Best speed-up vs serial | Workers |
+|---|---:|---:|
+| 25,000 | 1.22× | 8 |
+| 50,000 | 2.03× | 20 |
+| 100,000 | 2.91× | 16 |
+| 200,000 | 3.70× | 20 |
+
+**Findings for this run:**
+
+- **The parallel version is faster than the serial version** once it has 2 or more workers, reaching **3.70×** at 200,000 agents with 20 workers and **2.91×** at 100,000 agents with 16 workers.
+- **Larger populations gain more.** At 25,000 agents the best speed-up is only 1.22×, because each chunk is small and the cost of handing out work and waiting between phases is a large share of each step.
+- **Most of the gain comes from the first 8 workers.** At 100,000 agents, efficiency falls from 87% with 2 workers to 37% with 8 and 15% with 20, and 20 workers was slightly slower than 16. Part of every step still runs on one core (resolving moves), and every phase waits for its slowest chunk before the next one starts (Amdahl's law).
+- **The CPU mixes fast and slow cores.** Every worker gets an equal-sized chunk of agents, so chunks on the slower efficiency cores finish later and the other workers wait for them. Above 12 workers, the extra workers also run on efficiency cores or share performance cores. Handing out work in smaller pieces as workers become free would balance this better, at the cost of more coordination.
+- **Parallel with 1 worker is slower than serial** up to 100,000 agents (0.75× to 0.94×), because it still pays for the phases and the worker pool with no second core to share the work.
+- **Most runs were consistent:** for most settings the five runs were within about 5% of one another, but a few varied by up to about 29%, so small differences between neighbouring worker counts should not be over-read.
+
+These results cover the first 20 steps of an outbreak. The serial and parallel versions can follow different trajectories, and the benchmark grid differs from the application's grid. Longer runs are useful further work.
+
+View the generated graphs: [serial vs parallel](BenchmarkResults/benchmark_plots/serial_vs_parallel.png) · [time by worker count](BenchmarkResults/benchmark_plots/parallel_scaling.png) · [speed-up](BenchmarkResults/benchmark_plots/speedup.png) · [efficiency](BenchmarkResults/benchmark_plots/efficiency.png).
+
+### Second machine: AMD Ryzen AI 7 350
+
+The same benchmark (same settings, worker counts up to 16) was also run on an **AMD Ryzen AI 7 350** laptop (8 cores, 16 logical threads), Windows, Go 1.27.1. The complete measurements are in [terry_results.csv](BenchmarkResults/terry_results.csv).
+
+#### Average time per step (ms)
+
+| Population | Serial | 1 worker | 2 workers | 4 workers | 8 workers | 16 workers |
+|---|---:|---:|---:|---:|---:|---:|
+| 25,000 | 1.14 | 0.99 | 0.69 | 0.67 | 0.59 | 0.51 |
+| 50,000 | 2.72 | 2.41 | 1.78 | 1.55 | 1.05 | 0.89 |
+| 100,000 | 7.72 | 7.86 | 4.65 | 3.48 | 2.57 | 1.73 |
+| 200,000 | 11.86 | 10.57 | 6.19 | 4.48 | 3.54 | 2.58 |
+
+#### Results with 16 workers
 
 | Population | Absolute speed-up | Relative speed-up | Efficiency |
 |---|---:|---:|---:|
@@ -194,36 +239,7 @@ The committed results were measured on an **AMD Ryzen AI 7 350** laptop (8 cores
 | 100,000 | 4.47× | 4.55× | 28% |
 | 200,000 | 4.59× | 4.09× | 26% |
 
-**Findings for this run:** parallel execution with 16 workers was approximately 4.5× faster than serial at 100,000 and 200,000 agents. Increasing workers reduced mean time for each measured population, but efficiency fell as worker count increased. Serial work, worker coordination and waiting between phases can limit scaling. The absolute speed-up was smaller at 25,000 agents, where coordination costs may account for a larger share of the work. The five measured runs for each setting were mostly within approximately 2–10% of one another.
-
-These results cover one laptop and the first 20 steps of an outbreak. The serial and parallel versions can follow different trajectories, and the benchmark grid differs from the application's grid. Measurements on other machines and longer runs are useful further work.
-
-View the generated graphs: [serial vs parallel](BenchmarkResults/benchmark_plots/serial_vs_parallel.png) · [time by worker count](BenchmarkResults/benchmark_plots/parallel_scaling.png) · [speed-up](BenchmarkResults/benchmark_plots/speedup.png) · [efficiency](BenchmarkResults/benchmark_plots/efficiency.png).
-
-
-### Additional benchmark results
-
-A smaller benchmark was conducted on a second Windows laptop using 25,000 agents, seed 42, 20 steps and three timed iterations per setting, plus an excluded warmup.
-
-#### Average time per step (ms)
-
-| Population | Serial | 1 worker | 2 workers | 4 workers |
-|---|---:|---:|---:|---:|
-| 25,000 | 1.254 | 1.656 | 1.283 | 1.201 |
-
-#### Speed-up and efficiency at 25,000 agents
-
-| Workers | Absolute speed-up vs serial | Relative speed-up vs 1 worker | Efficiency |
-|---|---:|---:|---:|
-| 1 | 0.76× | 1.00× | 100% |
-| 2 | 0.98× | 1.29× | 65% |
-| 4 | 1.04× | 1.38× | 34% |
-
-Findings for this run: parallel execution with one worker was slower than serial execution. Increasing the worker count reduced mean execution time, but efficiency fell. The four-worker configuration achieved a small improvement over serial execution. Coordination and synchronisation costs may account for a larger share of the work at this population size.
-
-These results verify benchmark execution on a second machine but are limited to one population size and three measured iterations per setting.
-
-The complete measurements are available in [isabel_verification.csv](BenchmarkResults/isabel_verification.csv).
+**Comparing the two machines:** the AMD laptop has fewer threads but scaled better, reaching 4.47× at 100,000 agents against 2.91× on the Intel laptop, and its speed-up kept rising up to 16 workers. Its smaller cores are a lower-clocked version of the same core design, while the Intel efficiency cores are a different, slower design, so equal-sized chunks are less evenly matched on the Intel CPU. This shows that the number of threads alone does not decide the speed-up: how evenly the work is shared across the cores matters too.
 
 ## Project files
 
