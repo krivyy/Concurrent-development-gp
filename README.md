@@ -63,7 +63,7 @@ Run these commands from the project folder containing `go.mod` and `ireland.json
    To customise the run, for example:
 
    ```bash
-   go run . benchmark -sizes 25000,50000,100000,200000 -threads 1,2,4,8,16 -iterations 5 -steps 20 -seed 42 -machine laptop -output BenchmarkResults/laptop_results.csv
+   go run . benchmark -sizes 25000,50000,100000,200000 -threads 1,2,4,8,16 -iterations 5 -steps 20 -seed 42 -output BenchmarkResults/benchmark_results.csv
    ```
 
    Choose worker counts no higher than the available `GOMAXPROCS` shown by your environment; omit `-threads` to select supported defaults. All configurations use the same benchmark-only 576 × 757 grid, which has enough Ireland land cells for 200,000 agents; the regular simulation retains its 443 × 582 grid. To see the available options, run `go run . benchmark -h`.
@@ -75,19 +75,11 @@ Run these commands from the project folder containing `go.mod` and `ireland.json
    python3 -m jupyterlab
    ```
 
-   Open `BenchmarkResults/benchmark_visualisation.ipynb` and run the cells in order. Set `CSV_PATH` in the first code cell to the results file from the machine with the strongest CPU; the graphs in the notebook use that machine's results. The graphs appear in the notebook and are also saved as `BenchmarkResults/benchmark_plots/serial_vs_parallel.png` and `BenchmarkResults/benchmark_plots/parallel_scaling.png` at 300 DPI. Change `OUTPUT_DIR` to use another folder. You can also run the notebook in VS Code with its Jupyter extension.
+   Open `BenchmarkResults/benchmark_visualisation.ipynb` and run the cells in order. It reads `benchmark_results.csv` from the same folder. The graphs appear in the notebook and are also saved as `BenchmarkResults/benchmark_plots/serial_vs_parallel.png` and `BenchmarkResults/benchmark_plots/parallel_scaling.png` at 300 DPI. Save the notebook after running it so the graphs show on GitHub. You can also run the notebook in VS Code with its Jupyter extension.
 
 Each CSV row records the population, implementation, worker count, iteration, step count, seed, total elapsed milliseconds, the mean for its configuration, machine label, Go version, OS, architecture and logical CPU count. Parallel rows also report absolute speed-up (mean serial time / mean parallel time), relative speed-up (mean one-worker parallel time / mean parallel time), and efficiency (relative speed-up / workers). Relative speed-up and efficiency require a one-worker parallel measurement. These ratios use averages rather than per-iteration ratios. The graphs divide the mean by the number of steps to show milliseconds per step. The serial row uses one execution thread; parallel `threads` records the worker count and corresponding `GOMAXPROCS` setting, not a count of physical CPU cores.
 
-Run separately on each machine, with different `-machine` labels and output filenames; generate graphs from each CSV separately. Record the CPU model, power mode and background workload alongside the CSV. Five iterations use five matching seeds per configuration; the one serial configuration is measured five times, not just once.
-
-Each team member runs the benchmark on their own computer and saves their own results file in `BenchmarkResults`, named after them, for example:
-
-```bash
-go run . benchmark -steps 100 -machine terry -output BenchmarkResults/terry_results.csv
-```
-
-On a machine with more than 16 threads, add `-threads 1,2,4,8,16,20` (using that machine's thread count). Use the same steps, sizes and seed on every machine, note your CPU model, and close other demanding applications while it runs.
+The results in this repository were measured on the team member's machine with the strongest CPU. On a machine with more than 16 threads, add its thread count to `-threads` (for example `-threads 1,2,4,8,16,20`). Record the CPU model, power mode and background workload alongside the results, and close other demanding applications while it runs. Five iterations use five matching seeds per configuration; the one serial configuration is measured five times, not just once.
 
 For a fair comparison, each mode starts each iteration from the same seeded population and simulation seed, and only simulation updates are timed: setup, HTTP, drawing and the warmup are excluded. Both modes use the same fixed initial count of 25 infected agents (or the entire population if smaller) and vaccination rate. Their random number generation and movement rules differ, so their later states are not identical; this measures the existing implementations rather than identical trajectories. The fixed grid also makes small populations less dense. Run on an otherwise idle machine, report the CPU, Go version, settings and number of iterations, and avoid interpreting the result as a benchmark of the entire application.
 
