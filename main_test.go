@@ -230,9 +230,12 @@ func TestQuarantinedAgentRecovery(t *testing.T) {
 	for _, mode := range []struct {
 		name   string
 		update func([]Agent, *rand.Rand)
+		state  string
 	}{
-		{"serial", updateAgents},
-		{"parallel", updateAgentsParallel},
+		{"serial/infected", updateAgents, Infected},
+		{"parallel/infected", updateAgentsParallel, Infected},
+		{"serial/asymptomatic", updateAgents, Asymptomatic},
+		{"parallel/asymptomatic", updateAgentsParallel, Asymptomatic},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			clear(occupied)
@@ -244,7 +247,7 @@ func TestQuarantinedAgentRecovery(t *testing.T) {
 				{
 					X:               x,
 					Y:               y,
-					State:           Infected,
+					State:           mode.state,
 					Quarantined:     true,
 					InfectedCounter: 2,
 				},
@@ -264,7 +267,7 @@ func TestQuarantinedAgentRecovery(t *testing.T) {
 				t.Fatal("recovery counter did not decrease correctly")
 			}
 
-			if people[0].State != Infected || !people[0].Quarantined {
+			if people[0].State != mode.state || !people[0].Quarantined {
 				t.Fatal("agent recovered or left quarantine too early")
 			}
 
