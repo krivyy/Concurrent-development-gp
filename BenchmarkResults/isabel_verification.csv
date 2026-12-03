@@ -1,0 +1,13 @@
+input_size,implementation,threads,iteration,steps,seed,execution_time_ms,average_execution_time_ms,absolute_speedup,relative_speedup,efficiency,machine,go_version,os,arch,logical_cpus
+25000,serial,1,1,20,43,24.200800,25.071633,,,,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,serial,1,2,20,44,25.366100,25.071633,,,,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,serial,1,3,20,45,25.648000,25.071633,,,,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,1,1,20,43,32.495800,33.117567,0.757049,1.000000,1.000000,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,1,2,20,44,32.989900,33.117567,0.757049,1.000000,1.000000,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,1,3,20,45,33.867000,33.117567,0.757049,1.000000,1.000000,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,2,1,20,43,25.960400,25.668867,0.976733,1.290184,0.645092,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,2,2,20,44,25.909100,25.668867,0.976733,1.290184,0.645092,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,2,3,20,45,25.137100,25.668867,0.976733,1.290184,0.645092,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,4,1,20,43,23.570400,24.027333,1.043463,1.378329,0.344582,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,4,2,20,44,25.015200,24.027333,1.043463,1.378329,0.344582,IsabelLaptop,go1.27.2,windows,amd64,20
+25000,parallel,4,3,20,45,23.496400,24.027333,1.043463,1.378329,0.344582,IsabelLaptop,go1.27.2,windows,amd64,20
