@@ -227,55 +227,65 @@ func TestSimulationRepeatableAndValid(t *testing.T) {
 // Verifies that a quarantined agent remains stationary,
 // recovers at the correct time and is released from quarantine.
 func TestQuarantinedAgentRecovery(t *testing.T) {
-	clear(occupied)
-	t.Cleanup(func() { clear(occupied) })
+	for _, mode := range []struct {
+		name   string
+		update func([]Agent, *rand.Rand)
+	}{
+		{"serial", updateAgents},
+		{"parallel", updateAgentsParallel},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			clear(occupied)
+			t.Cleanup(func() { clear(occupied) })
 
-	x, y := threeLandCells(t)
+			x, y := threeLandCells(t)
 
-	people := []Agent{
-		{
-			X:               x,
-			Y:               y,
-			State:           Infected,
-			Quarantined:     true,
-			InfectedCounter: 2,
-		},
-	}
+			people := []Agent{
+				{
+					X:               x,
+					Y:               y,
+					State:           Infected,
+					Quarantined:     true,
+					InfectedCounter: 2,
+				},
+			}
 
-	occupied[y*GridWidth+x] = 1
-	r := rand.New(rand.NewSource(42))
+			occupied[y*GridWidth+x] = 1
+			r := rand.New(rand.NewSource(42))
 
-	// First step: remain quarantined and progress recovery.
-	updateAgents(people, r)
+			// First step: remain quarantined and progress recovery.
+			mode.update(people, r)
 
-	if people[0].X != x || people[0].Y != y {
-		t.Fatal("quarantined agent moved")
-	}
+			if people[0].X != x || people[0].Y != y {
+				t.Fatal("quarantined agent moved")
+			}
 
-	if people[0].InfectedCounter != 1 {
-		t.Fatal("recovery counter did not decrease correctly")
-	}
+			if people[0].InfectedCounter != 1 {
+				t.Fatal("recovery counter did not decrease correctly")
+			}
 
-	if people[0].State != Infected || !people[0].Quarantined {
-		t.Fatal("agent recovered or left quarantine too early")
-	}
+			if people[0].State != Infected || !people[0].Quarantined {
+				t.Fatal("agent recovered or left quarantine too early")
+			}
 
-	// Second step: recover and leave quarantine.
-	updateAgents(people, r)
+			// Second step: recover and leave quarantine.
+			mode.update(people, r)
 
-	if people[0].State != Recovered {
-		t.Fatal("agent did not recover")
-	}
+			if people[0].State != Recovered {
+				t.Fatal("agent did not recover")
+			}
 
-	if people[0].Quarantined {
-		t.Fatal("agent remained quarantined after recovery")
-	}
+			if people[0].Quarantined {
+				t.Fatal("agent remained quarantined after recovery")
+			}
 
-	if people[0].InfectedCounter != 0 {
-		t.Fatal("recovery counter did not reach zero")
-	}
+			if people[0].InfectedCounter != 0 {
+				t.Fatal("recovery counter did not reach zero")
+			}
 
-	if people[0].X != x || people[0].Y != y {
-		t.Fatal("agent moved during its final quarantine step")
+			if people[0].X != x || people[0].Y != y {
+				t.Fatal("agent moved during its final quarantine step")
+			}
+		})
 	}
 }
