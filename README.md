@@ -48,6 +48,39 @@ Open [http://localhost:8080](http://localhost:8080) in your web browser to view 
 
 The page asks the server for one step at a time. Use **Pause/Play**, **Step** and **Restart** to control it, and the **Speed** slider to change how many steps are shown per second.
 
+## Benchmarking and graphs
+
+Run these commands from the project folder containing `go.mod` and `ireland.json`. Install the Go version specified in `go.mod`, plus Python 3 and pip. On Windows, use `py` in place of `python3` if needed.
+
+1. Run the benchmarks (this creates or replaces `benchmark_results.csv`):
+
+   ```bash
+   go run . benchmark
+   ```
+
+   By default this measures populations of 1,000, 10,000, 50,000 and 100,000, with five measured iterations of 20 simulation steps each. It compares serial execution with parallel execution using 1, 2, 4 and the available `GOMAXPROCS` worker count, where supported. Each configuration runs in a separate process so the parallel worker pool has the requested size. A warmup iteration is excluded from the results.
+
+   To customise the run, for example:
+
+   ```bash
+   go run . benchmark -sizes 1000,10000,50000,100000 -threads 1,2,4 -iterations 10 -steps 20 -seed 42 -output benchmark_results.csv
+   ```
+
+   Choose worker counts no higher than the available `GOMAXPROCS` shown by your environment; omit `-threads` to select supported defaults. Each population must fit in the Ireland land cells. To see the available options, run `go run . benchmark -h`.
+
+2. Install the plotting dependencies and create both graphs:
+
+   ```bash
+   python3 -m pip install -r benchmark-requirements.txt
+   python3 plot_benchmarks.py benchmark_results.csv
+   ```
+
+   The script creates `benchmark_plots/serial_vs_parallel.png` and `benchmark_plots/parallel_scaling.png` at 300 DPI. Use `--output-dir` to choose another folder.
+
+Each CSV row records the population, implementation, worker count, iteration, step count, seed, total elapsed milliseconds for that iteration, and the mean total milliseconds for its configuration. The graphs divide the mean by the number of steps to show milliseconds per step. The serial row uses one execution thread; parallel `threads` records the worker count and corresponding `GOMAXPROCS` setting, not a count of physical CPU cores.
+
+For a fair comparison, each mode starts each iteration from the same seeded population and simulation seed, and only simulation updates are timed: setup, HTTP, drawing and the warmup are excluded. Both modes use the same fixed initial count of 25 infected agents (or the entire population if smaller) and vaccination rate. Their random number generation and movement rules differ, so their later states are not identical; this measures the existing implementations rather than identical trajectories. The fixed grid also makes small populations less dense. Run on an otherwise idle machine, report the CPU, Go version, settings and number of iterations, and avoid interpreting the result as a benchmark of the entire application.
+
 
 ## Testing and Verification
 

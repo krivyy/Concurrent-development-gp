@@ -104,6 +104,13 @@ type Frame struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "benchmark" || os.Args[1] == "benchmark-worker") {
+		if err := benchmarkCommand(os.Args[1], os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "Benchmark error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	useParallel := flag.Bool("parallel", false, "run the parallel version")
 	flag.Parse()
 
