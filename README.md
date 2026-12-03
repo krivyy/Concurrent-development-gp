@@ -95,6 +95,24 @@ go test -race ./...
 
 The tests in [main_test.go](main_test.go) cover unique starting positions, occupancy lookups, movement into empty and occupied cells, and repeated serial and parallel runs with the same seed. The simulation test checks 100,000 agents for valid land positions, unique cells and health-state totals during the exercised steps. The race detector checks for data races in the code exercised by the tests; it does not prove that all possible executions are race-free.
 
+Additional verification completed on 3 December 2026 includes:
+
+- Validation of agent references within the serial occupancy grid.
+- Detection of stale occupancy entries.
+- Verification of quarantine and recovery behaviour in both
+  serial and parallel implementations.
+- Verification of recovery for symptomatic and asymptomatic agents.
+- Confirmation that quarantined agents remain stationary and
+  are released from quarantine upon recovery.
+
+The parallel implementation maintains its own local occupancy
+buffer. Its occupancy correctness is checked indirectly through
+agent position and population integrity tests.
+
+Future testing opportunities include immunity against reinfection,
+vaccination behaviour and direct validation of the parallel
+occupancy buffer.
+
 ## Benchmarking and visualisation
 
 The benchmark runner measures simulation update time for serial and parallel modes. It excludes population setup, the browser, HTTP, drawing and one warmup iteration. Each configuration runs in a separate process so the parallel worker pool has the requested size.
@@ -182,6 +200,31 @@ These results cover one laptop and the first 20 steps of an outbreak. The serial
 
 View the generated graphs: [serial vs parallel](BenchmarkResults/benchmark_plots/serial_vs_parallel.png) · [time by worker count](BenchmarkResults/benchmark_plots/parallel_scaling.png) · [speed-up](BenchmarkResults/benchmark_plots/speedup.png) · [efficiency](BenchmarkResults/benchmark_plots/efficiency.png).
 
+
+### Additional benchmark results
+
+A smaller benchmark was conducted on a second Windows laptop using 25,000 agents, seed 42, 20 steps and three timed iterations per setting, plus an excluded warmup.
+
+#### Average time per step (ms)
+
+| Population | Serial | 1 worker | 2 workers | 4 workers |
+|---|---:|---:|---:|---:|
+| 25,000 | 1.254 | 1.656 | 1.283 | 1.201 |
+
+#### Speed-up and efficiency at 25,000 agents
+
+| Workers | Absolute speed-up vs serial | Relative speed-up vs 1 worker | Efficiency |
+|---|---:|---:|---:|
+| 1 | 0.76× | 1.00× | 100% |
+| 2 | 0.98× | 1.29× | 65% |
+| 4 | 1.04× | 1.38× | 34% |
+
+Findings for this run: parallel execution with one worker was slower than serial execution. Increasing the worker count reduced mean execution time, but efficiency fell. The four-worker configuration achieved a small improvement over serial execution. Coordination and synchronisation costs may account for a larger share of the work at this population size.
+
+These results verify benchmark execution on a second machine but are limited to one population size and three measured iterations per setting.
+
+The complete measurements are available in [isabel_verification.csv](BenchmarkResults/isabel_verification.csv).
+
 ## Project files
 
 | File or folder | Purpose |
@@ -198,7 +241,7 @@ View the generated graphs: [serial vs parallel](BenchmarkResults/benchmark_plots
 ## Contributors
 
 - **Shadrach Oboh** (`SO`): built the original grid-based SIR simulation and browser visualisation, then added the Australia map prototype, vaccination, quarantine and asymptomatic infections.
-- **Isabel Rafter** (`isabel-agent-testing`): added unique starting positions, collision prevention and automated tests.
+- **Isabel Rafter** (`isabel-agent-testing`, `isabel-final-verification`): added unique starting positions, collision prevention and automated tests, extended serial occupancy validation and recovery testing for both implementations, and independently verified the benchmarking framework.
 - **Adam** (`AD-grid-improvement`): worked on grid improvements and the parallel version.
 - **Terry** (`TH`, `terry-ireland-serial`): wrote an early sequential version, introduced the Ireland map, increased the grid and population, optimised the serial version and improved parallel performance.
 
