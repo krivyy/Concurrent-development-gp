@@ -59,7 +59,7 @@ func benchmarkCommand(command string, args []string) error {
 	seed := flags.Int64("seed", 42, "base random seed")
 	hostname, _ := os.Hostname()
 	machine := flags.String("machine", hostname, "machine label recorded in the CSV")
-	output := flags.String("output", "benchmark_results.csv", "CSV output path")
+	output := flags.String("output", filepath.Join("BenchmarkResults", "benchmark_results.csv"), "CSV output path")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
