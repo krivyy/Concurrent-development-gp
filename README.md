@@ -41,12 +41,47 @@ These are the current values in `main.go`:
 Recovered people cannot catch flu again.
 
 ## How to Run
+Serial version:
 ```bash
 go run .
 ```
+Parallel version:
+```bash
+go run . -parallel
+```
 Open [http://localhost:8080](http://localhost:8080) in your web browser to view the graphic simulation. The map outline is read from `ireland.json`, which must be in the same folder.
 
-The page asks the server for one step at a time. Use **Pause/Play**, **Step** and **Restart** to control it, and the **Speed** slider to change how many steps are shown per second.
+The page asks the server for one step at a time. Use **Pause/Play**, **Step** and **Restart** to control it, and the **Speed** slider to change how many steps are shown per second. The badge on the page shows whether it is running in serial or parallel mode and how many workers it uses.
+
+Run the tests, including the race detector:
+```bash
+go test ./...
+go test -race ./...
+```
+
+## Parallel Version
+
+The parallel version (`parallel.go`, `updateAgentsParallel`) does the same job as the serial `updateAgents`, but splits the people into equal chunks and gives each chunk to a worker. The workers are goroutines started once, one per CPU thread (`GOMAXPROCS`), and they wait for jobs on a channel. `parallelFor` hands out the chunks and uses a `sync.WaitGroup` to wait until every chunk is finished before the next phase starts.
+
+Each step runs in phases:
+
+| Phase | Runs on | What it does |
+|---|---|---|
+| 0 | all workers | Saves everyone's health state and fills the occupancy grid |
+| 1 | all workers | Each person picks a random direction and proposes a move into a cell that was empty at the start of the step; illness countdowns are updated |
+| 2 | one core | Moves are resolved in person-number order, so if two people want the same cell the lower number wins; the grid is updated for movers |
+| 3 | all workers | Finds who gets infected, using the health states saved in Phase 0 |
+| 4 | all workers | Applies the new infections |
+
+Why it is safe without locks:
+- Each worker only writes to the people in its own chunk, so no two workers write to the same person.
+- Infection decisions read the states saved in Phase 0, so results do not depend on which worker finishes first.
+- Each chunk has its own random number generator (`workerRandom`), seeded from the main one, so workers never share a generator.
+- Clashes over cells are resolved on one core in a fixed order (Phase 2), so the same seed and worker count always give the same result.
+
+`go test -race ./...` checks for data races, and `TestSimulationRepeatableAndValid` checks that a run with the same seed gives the same result and that nobody is lost or doubled up.
+
+The first parallel version did more of each step on one core (picking directions with the shared random number generator and rebuilding the whole grid). Moving those into the parallel phases made it about 2x faster with 16 workers.
 
 ## Benchmarking and graphs
 
@@ -75,7 +110,7 @@ Run these commands from the project folder containing `go.mod` and `ireland.json
    python3 -m jupyterlab
    ```
 
-   Open `BenchmarkResults/benchmark_visualisation.ipynb` and run the cells in order. It reads `benchmark_results.csv` from the same folder. The graphs appear in the notebook and are also saved as `BenchmarkResults/benchmark_plots/serial_vs_parallel.png` and `BenchmarkResults/benchmark_plots/parallel_scaling.png` at 300 DPI. Save the notebook after running it so the graphs show on GitHub. You can also run the notebook in VS Code with its Jupyter extension.
+   Open `BenchmarkResults/benchmark_visualisation.ipynb` and run the cells in order. It reads `benchmark_results.csv` from the same folder. The notebook shows four graphs, each labelled with the CPU it was run on: serial vs parallel time, time by worker count, speed-up (absolute and relative, with the perfect speed-up line) and efficiency. They are also saved in `BenchmarkResults/benchmark_plots/` (`serial_vs_parallel.png`, `parallel_scaling.png`, `speedup.png` and `efficiency.png`). Run the notebook on the same computer that ran the benchmark so the CPU name is correct. Save the notebook after running it so the graphs show on GitHub. You can also run the notebook in VS Code with its Jupyter extension.
 
 Each CSV row records the population, implementation, worker count, iteration, step count, seed, total elapsed milliseconds, the mean for its configuration, machine label, Go version, OS, architecture and logical CPU count. Parallel rows also report absolute speed-up (mean serial time / mean parallel time), relative speed-up (mean one-worker parallel time / mean parallel time), and efficiency (relative speed-up / workers). Relative speed-up and efficiency require a one-worker parallel measurement. These ratios use averages rather than per-iteration ratios. The graphs divide the mean by the number of steps to show milliseconds per step. The serial row uses one execution thread; parallel `threads` records the worker count and corresponding `GOMAXPROCS` setting, not a count of physical CPU cores.
 
@@ -83,6 +118,55 @@ The results in this repository were measured on the team member's machine with t
 
 For a fair comparison, each mode starts each iteration from the same seeded population and simulation seed, and only simulation updates are timed: setup, HTTP, drawing and the warmup are excluded. Both modes use the same fixed initial count of 25 infected agents (or the entire population if smaller) and vaccination rate. Their random number generation and movement rules differ, so their later states are not identical; this measures the existing implementations rather than identical trajectories. The fixed grid also makes small populations less dense. Run on an otherwise idle machine, report the CPU, Go version, settings and number of iterations, and avoid interpreting the result as a benchmark of the entire application.
 
+## Benchmark Results
+
+Measured on an **AMD Ryzen AI 7 350** laptop (8 cores, 16 threads), Windows, Go 1.27.1, using `go run . benchmark` with the default settings: 20 steps per run, 5 timed runs per setting (plus one warm-up run that is not counted), seed 42. The numbers below are the average of the 5 runs. The full results are in `BenchmarkResults/benchmark_results.csv` and the notebook.
+
+### Time per step (ms)
+
+| Population | Serial | 1 worker | 2 workers | 4 workers | 8 workers | 16 workers |
+|---|---|---|---|---|---|---|
+| 25,000 | 1.14 | 0.99 | 0.70 | 0.67 | 0.60 | 0.51 |
+| 50,000 | 2.72 | 2.41 | 1.79 | 1.56 | 1.05 | 0.90 |
+| 100,000 | 7.72 | 7.86 | 4.65 | 3.48 | 2.57 | 1.73 |
+| 200,000 | 11.86 | 10.57 | 6.19 | 4.49 | 3.54 | 2.59 |
+
+### Speed-up and efficiency for 100,000 people
+
+| Workers | Absolute speed-up (vs serial) | Relative speed-up (vs 1 worker) | Efficiency |
+|---|---|---|---|
+| 1 | 0.98x | 1.00x | 100% |
+| 2 | 1.66x | 1.69x | 84% |
+| 4 | 2.22x | 2.26x | 56% |
+| 8 | 3.00x | 3.05x | 38% |
+| 16 | 4.47x | 4.55x | 28% |
+
+### Speed-up with 16 workers
+
+| Population | Absolute speed-up | Relative speed-up | Efficiency |
+|---|---|---|---|
+| 25,000 | 2.23x | 1.93x | 12% |
+| 50,000 | 3.04x | 2.69x | 17% |
+| 100,000 | 4.47x | 4.55x | 28% |
+| 200,000 | 4.59x | 4.09x | 26% |
+
+### Graphs
+
+![Serial vs parallel](BenchmarkResults/benchmark_plots/serial_vs_parallel.png)
+![Time by worker count](BenchmarkResults/benchmark_plots/parallel_scaling.png)
+![Speed-up](BenchmarkResults/benchmark_plots/speedup.png)
+![Efficiency](BenchmarkResults/benchmark_plots/efficiency.png)
+
+### Findings
+
+- **The parallel version is faster than the serial version.** With 16 workers it is about 4.5x faster for 100,000 and 200,000 people.
+- **More workers is always faster, but each extra worker helps less.** For 100,000 people, 2 workers use 84% of their power, while 16 workers use only 28%. This is Amdahl's law: part of every step still runs on one core (Phase 2, resolving moves), and every phase has to wait for the slowest chunk before the next one starts. As the parallel parts get faster, these fixed costs take up a bigger share of the time.
+- **Bigger populations get a bigger speed-up.** With 25,000 people the speed-up is only 2.2x, because each chunk is small and the cost of handing out work and waiting for workers is a big part of the step. With 100,000 or more people there is more real work to split, so that cost matters less.
+- **Going past 8 workers still helps, but less.** The CPU has 8 physical cores and 16 threads, so from 9 to 16 workers two workers share a core. Four of its cores are also the smaller, slower Zen 5c cores, so some chunks finish later than others.
+- **Parallel on 1 worker is about as fast as serial.** It has the overhead of the worker pool, but it uses a faster random number generator and its own way of resolving moves, so the two roughly balance out.
+- **The results were consistent.** The 5 runs of each setting were mostly within about 2-10% of each other.
+
+**Limitations:** the results come from one laptop. Each run is 20 steps, so it measures the early part of an outbreak. The benchmark uses a larger grid (576 × 757) than the normal simulation so that 200,000 people fit.
 
 ## Testing and Verification
 
@@ -114,13 +198,14 @@ Changes made:
 
 ### Automated Testing
 
-Five tests were implemented:
+Six tests are implemented:
 
 - `TestUniqueAgentPositions`
 - `TestMoveAgentAvoidsOccupiedCells`
 - `TestIsOccupied`
 - `TestAgentStaysWhenCellOccupied`
 - `TestAgentMovesToEmptyCell`
+- `TestSimulationRepeatableAndValid` (runs the serial and parallel versions twice with the same seed and checks the results match, nobody leaves the land and nobody shares a cell)
 
 Run all tests using:
 
