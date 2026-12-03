@@ -23,7 +23,7 @@ import (
 type benchmarkConfig struct {
 	Size, Workers, Iterations, Steps int
 	Seed                             int64
-	Mode                             string
+	Mode, Machine                    string
 }
 
 type benchmarkResult struct {
@@ -32,6 +32,10 @@ type benchmarkResult struct {
 }
 
 func benchmarkCommand(command string, args []string) error {
+	// Every benchmark configuration uses the same larger Ireland grid.
+	GridWidth, GridHeight = 576, 757
+	landMask = buildLandMask()
+	occupied = make([]int, GridWidth*GridHeight)
 	if command == "benchmark-worker" {
 		if len(args) != 1 {
 			return errors.New("benchmark-worker expects a configuration")
@@ -48,11 +52,13 @@ func benchmarkCommand(command string, args []string) error {
 	}
 
 	flags := flag.NewFlagSet("benchmark", flag.ContinueOnError)
-	sizesArg := flags.String("sizes", "1000,10000,50000,100000", "comma-separated population sizes")
-	threadsArg := flags.String("threads", "", "comma-separated parallel worker counts (default: 1, 2, 4 and available CPUs where applicable)")
+	sizesArg := flags.String("sizes", "25000,50000,100000,200000", "comma-separated population sizes")
+	threadsArg := flags.String("threads", "", "comma-separated parallel worker counts (default: 1,2,4,8,16 where available)")
 	iterations := flags.Int("iterations", 5, "measured iterations per configuration")
 	steps := flags.Int("steps", 20, "simulation steps per iteration")
 	seed := flags.Int64("seed", 42, "base random seed")
+	hostname, _ := os.Hostname()
+	machine := flags.String("machine", hostname, "machine label recorded in the CSV")
 	output := flags.String("output", "benchmark_results.csv", "CSV output path")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -73,7 +79,7 @@ func benchmarkCommand(command string, args []string) error {
 	available := runtime.GOMAXPROCS(0)
 	threads := []int{1}
 	if *threadsArg == "" {
-		for _, n := range []int{2, 4, available} {
+		for _, n := range []int{2, 4, 8, 16} {
 			if n <= available {
 				threads = append(threads, n)
 			}
@@ -108,9 +114,9 @@ func benchmarkCommand(command string, args []string) error {
 	}
 	results := make([]benchmarkResult, 0, len(sizes)*(len(threads)+1))
 	for _, size := range sizes {
-		configs := []benchmarkConfig{{size, 1, *iterations, *steps, *seed, "serial"}}
+		configs := []benchmarkConfig{{size, 1, *iterations, *steps, *seed, "serial", *machine}}
 		for _, workers := range threads {
-			configs = append(configs, benchmarkConfig{size, workers, *iterations, *steps, *seed, "parallel"})
+			configs = append(configs, benchmarkConfig{size, workers, *iterations, *steps, *seed, "parallel", *machine})
 		}
 		for _, config := range configs {
 			fmt.Fprintf(os.Stderr, "Measuring %s: %d agents, %d worker(s)\n", config.Mode, size, config.Workers)
@@ -223,9 +229,24 @@ func writeBenchmarkCSV(path string, results []benchmarkResult) (err error) {
 	temp := file.Name()
 	defer os.Remove(temp)
 	writer := csv.NewWriter(file)
-	if err = writer.Write([]string{"input_size", "implementation", "threads", "iteration", "steps", "seed", "execution_time_ms", "average_execution_time_ms"}); err != nil {
+	if err = writer.Write([]string{"input_size", "implementation", "threads", "iteration", "steps", "seed", "execution_time_ms", "average_execution_time_ms", "absolute_speedup", "relative_speedup", "efficiency", "machine", "go_version", "os", "arch", "logical_cpus"}); err != nil {
 		file.Close()
 		return err
+	}
+	serialTimes := make(map[int]float64)
+	oneWorkerTimes := make(map[int]float64)
+	for _, result := range results {
+		var sum float64
+		for _, ns := range result.ElapsedNS {
+			sum += float64(ns)
+		}
+		average := sum / float64(len(result.ElapsedNS))
+		if result.Config.Mode == "serial" {
+			serialTimes[result.Config.Size] = average
+		}
+		if result.Config.Mode == "parallel" && result.Config.Workers == 1 {
+			oneWorkerTimes[result.Config.Size] = average
+		}
 	}
 	for _, result := range results {
 		var sum float64
@@ -236,6 +257,20 @@ func writeBenchmarkCSV(path string, results []benchmarkResult) (err error) {
 		for i, ns := range result.ElapsedNS {
 			c := result.Config
 			row := []string{strconv.Itoa(c.Size), c.Mode, strconv.Itoa(c.Workers), strconv.Itoa(i + 1), strconv.Itoa(c.Steps), strconv.FormatInt(c.Seed+int64(i+1), 10), strconv.FormatFloat(float64(ns)/1e6, 'f', 6, 64), strconv.FormatFloat(average, 'f', 6, 64)}
+			if c.Mode == "parallel" {
+				avgNS := average * 1e6
+				absolute := serialTimes[c.Size] / avgNS
+				relative, efficiency := "", ""
+				if base, ok := oneWorkerTimes[c.Size]; ok {
+					ratio := base / avgNS
+					relative = strconv.FormatFloat(ratio, 'f', 6, 64)
+					efficiency = strconv.FormatFloat(ratio/float64(c.Workers), 'f', 6, 64)
+				}
+				row = append(row, strconv.FormatFloat(absolute, 'f', 6, 64), relative, efficiency)
+			} else {
+				row = append(row, "", "", "")
+			}
+			row = append(row, c.Machine, runtime.Version(), runtime.GOOS, runtime.GOARCH, strconv.Itoa(runtime.NumCPU()))
 			if err = writer.Write(row); err != nil {
 				file.Close()
 				return err

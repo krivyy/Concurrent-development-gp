@@ -58,15 +58,15 @@ Run these commands from the project folder containing `go.mod` and `ireland.json
    go run . benchmark
    ```
 
-   By default this measures populations of 1,000, 10,000, 50,000 and 100,000, with five measured iterations of 20 simulation steps each. It compares serial execution with parallel execution using 1, 2, 4 and the available `GOMAXPROCS` worker count, where supported. Each configuration runs in a separate process so the parallel worker pool has the requested size. A warmup iteration is excluded from the results.
+   By default this measures populations of 25,000, 50,000, 100,000 and 200,000, with five measured iterations of 20 simulation steps each. It compares serial execution with parallel execution using 1, 2, 4, 8 and 16 workers, where supported. Each configuration runs in a separate process so the parallel worker pool has the requested size. A warmup iteration is excluded from the results.
 
    To customise the run, for example:
 
    ```bash
-   go run . benchmark -sizes 1000,10000,50000,100000 -threads 1,2,4 -iterations 10 -steps 20 -seed 42 -output benchmark_results.csv
+   go run . benchmark -sizes 25000,50000,100000,200000 -threads 1,2,4,8,16 -iterations 5 -steps 20 -seed 42 -machine laptop -output laptop_results.csv
    ```
 
-   Choose worker counts no higher than the available `GOMAXPROCS` shown by your environment; omit `-threads` to select supported defaults. Each population must fit in the Ireland land cells. To see the available options, run `go run . benchmark -h`.
+   Choose worker counts no higher than the available `GOMAXPROCS` shown by your environment; omit `-threads` to select supported defaults. All configurations use the same benchmark-only 576 × 757 grid, which has enough Ireland land cells for 200,000 agents; the regular simulation retains its 443 × 582 grid. To see the available options, run `go run . benchmark -h`.
 
 2. Install the plotting dependencies and create both graphs:
 
@@ -77,7 +77,11 @@ Run these commands from the project folder containing `go.mod` and `ireland.json
 
    The script creates `benchmark_plots/serial_vs_parallel.png` and `benchmark_plots/parallel_scaling.png` at 300 DPI. Use `--output-dir` to choose another folder.
 
-Each CSV row records the population, implementation, worker count, iteration, step count, seed, total elapsed milliseconds for that iteration, and the mean total milliseconds for its configuration. The graphs divide the mean by the number of steps to show milliseconds per step. The serial row uses one execution thread; parallel `threads` records the worker count and corresponding `GOMAXPROCS` setting, not a count of physical CPU cores.
+Each CSV row records the population, implementation, worker count, iteration, step count, seed, total elapsed milliseconds, the mean for its configuration, machine label, Go version, OS, architecture and logical CPU count. Parallel rows also report absolute speed-up (mean serial time / mean parallel time), relative speed-up (mean one-worker parallel time / mean parallel time), and efficiency (relative speed-up / workers). Relative speed-up and efficiency require a one-worker parallel measurement. These ratios use averages rather than per-iteration ratios. The graphs divide the mean by the number of steps to show milliseconds per step. The serial row uses one execution thread; parallel `threads` records the worker count and corresponding `GOMAXPROCS` setting, not a count of physical CPU cores.
+
+Run separately on each machine, with different `-machine` labels and output filenames; generate graphs from each CSV separately. Record the CPU model, power mode and background workload alongside the CSV. Five iterations use five matching seeds per configuration; the one serial configuration is measured five times, not just once.
+
+For example, the teammate can replace `laptop` with `teammate-pc` and `laptop_results.csv` with `teammate_results.csv` in the command above. To keep graph files separate, run `python3 plot_benchmarks.py laptop_results.csv --output-dir laptop_plots` and the equivalent command with the teammate's CSV and output folder. Compare runs with the same Go version, sizes, seed and steps. Close other demanding applications and note that hardware and operating system differences can affect timings.
 
 For a fair comparison, each mode starts each iteration from the same seeded population and simulation seed, and only simulation updates are timed: setup, HTTP, drawing and the warmup are excluded. Both modes use the same fixed initial count of 25 infected agents (or the entire population if smaller) and vaccination rate. Their random number generation and movement rules differ, so their later states are not identical; this measures the existing implementations rather than identical trajectories. The fixed grid also makes small populations less dense. Run on an otherwise idle machine, report the CPU, Go version, settings and number of iterations, and avoid interpreting the result as a benchmark of the entire application.
 
@@ -126,7 +130,7 @@ Run all tests using:
 go test ./... -v
 ```
 
-**Result:** All five tests passed.
+**Current checks:** `go test ./...` verifies placement, movement, population counts and repeatability within each mode at a fixed worker count. `go test -race ./...` additionally checks for data races during the exercised simulation steps. The serial and parallel versions use different movement rules and random streams, so matching seeds do not imply matching results between modes or worker counts.
 
 ### Software Engineering Concepts
 
@@ -139,7 +143,7 @@ The work involved:
 
 ### Further Work
 
-Further testing is needed to verify that agents maintain unique positions throughout complete simulation runs and that the concurrent implementation safely handles simultaneous movement attempts.
+The checks cover the exercised steps; longer runs, different population sizes and worker configurations can receive additional coverage.
 
 
 ## Ireland Map and Serial Optimisation
@@ -158,5 +162,4 @@ Further testing is needed to verify that agents maintain unique positions throug
 With 1,000 people, 250 steps went from about 1.4 seconds to about 0.02 seconds, with the same behaviour on average.
 
 ### Further Work
-- The automated tests need updating to match the new grid-based functions.
-- The parallel version will be updated once the approach has been agreed.
+- Compare serial and parallel timings across machines and report the different movement rules when interpreting results.

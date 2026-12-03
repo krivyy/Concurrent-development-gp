@@ -21,8 +21,6 @@ import (
 
 // Simulation settings
 const (
-	GridWidth            = 443
-	GridHeight           = 582
 	PopulationSize       = 100000
 	InitialInfected      = 25
 	MaxSteps             = 350
@@ -32,6 +30,9 @@ const (
 	AsymptomaticRate     = 0.30
 	VaccineRiskReduction = 0.80
 )
+
+// Benchmark mode uses a larger grid; normal simulation dimensions are unchanged.
+var GridWidth, GridHeight = 443, 582
 
 // Health states
 const (
@@ -367,8 +368,8 @@ func buildLandMask() []bool {
 		cy := float64(y) + 0.5 // centre of the row
 		crossings := []float64{}
 		for i, j := 0, len(IrelandOutline)-1; i < len(IrelandOutline); j, i = i, i+1 {
-			xi, yi := IrelandOutline[i].X*GridWidth, IrelandOutline[i].Y*GridHeight
-			xj, yj := IrelandOutline[j].X*GridWidth, IrelandOutline[j].Y*GridHeight
+			xi, yi := IrelandOutline[i].X*float64(GridWidth), IrelandOutline[i].Y*float64(GridHeight)
+			xj, yj := IrelandOutline[j].X*float64(GridWidth), IrelandOutline[j].Y*float64(GridHeight)
 			if (yi > cy) != (yj > cy) {
 				crossings = append(crossings, (xj-xi)*(cy-yi)/(yj-yi)+xi)
 			}
