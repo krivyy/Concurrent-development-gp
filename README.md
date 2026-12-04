@@ -258,7 +258,7 @@ The same benchmark (same settings, worker counts up to 16) was also run on an **
 
 - **Shadrach Oboh** (`SO`): built the original grid-based SIR simulation and browser visualisation, then added the Australia map prototype, vaccination, quarantine and asymptomatic infections.
 - **Isabel Rafter** (`isabel-agent-testing`, `isabel-final-verification`): added unique starting positions, collision prevention and automated tests, extended serial occupancy validation and recovery testing for both implementations, and independently verified the benchmarking framework.
-- **Adam** (`AD-grid-improvement`): worked on grid improvements and the parallel version.
+- **Adam** (`AD-grid-improvement`, `AD-parallel-simulation`): worked on an early grid improvement to display a more realistic population representation, and an early parallel version. Made small update to index in parallel branch.
 - **Terry** (`TH`, `terry-ireland-serial`): wrote an early sequential version, introduced the Ireland map, increased the grid and population, optimised the serial version and improved parallel performance.
 
 ## Licence
